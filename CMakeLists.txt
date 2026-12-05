@@ -155,7 +155,7 @@ else()
 endif()
 
 if(WIN32)
-    list(APPEND PLATFORM_LIBRARIES crypt32) # DPAPI, for the encrypted session data
+    list(APPEND PLATFORM_LIBRARIES crypt32 winhttp) # DPAPI for session data, HTTP for catalogues
 endif()
 list(APPEND PLATFORM_LIBRARIES ${CMAKE_DL_LIBS}) # plugin libraries (dlopen)
 
@@ -426,6 +426,27 @@ if(BUILD_TESTING)
             target_link_libraries(bungalow-music-entity-test PRIVATE crypt32)
         endif()
         add_test(NAME bungalow-music-entity-test COMMAND bungalow-music-entity-test)
+
+        add_executable(bungalow-catalogue-test
+            bungalow/tests/CatalogueTest.cpp
+            bungalow/src/Database.cpp
+            bungalow/src/app/catalogue/CatalogueEntities.cpp
+            bungalow/src/app/catalogue/CatalogueLibrary.cpp
+            bungalow/src/app/catalogue/CatalogueSearchProvider.cpp
+            bungalow/src/app/catalogue/CatalogueUri.cpp
+            bungalow/src/app/library/MusicEntity.cpp
+            bungalow/src/app/library/MusicEntityRepository.cpp
+            bungalow/src/app/musicbrainz/MusicBrainzService.cpp
+            bungalow/src/search/SearchManager.cpp
+            bungalow/src/service/HttpClient.cpp
+            bungalow/src/service/SessionCipher.cpp
+            ${BUNGALOW_MODEL_SOURCES})
+        target_include_directories(bungalow-catalogue-test PRIVATE bungalow/include)
+        target_link_libraries(bungalow-catalogue-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
+        if(WIN32)
+            target_link_libraries(bungalow-catalogue-test PRIVATE crypt32 winhttp)
+        endif()
+        add_test(NAME bungalow-catalogue-test COMMAND bungalow-catalogue-test)
 
         add_executable(bungalow-production-test
             bungalow/tests/ProductionTest.cpp

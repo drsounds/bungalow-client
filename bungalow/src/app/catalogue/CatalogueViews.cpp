@@ -1,0 +1,249 @@
+#include "app/catalogue/CatalogueViews.h"
+
+#include "app/AppContext.h"
+#include "app/catalogue/CatalogueEntities.h"
+#include "app/library/MusicEntityRepository.h"
+#include "service/ServiceManager.h"
+
+#include "SPTabBarElement.h"
+#include "SPTableElement.h"
+#include "SPTextElement.h"
+
+#include "Database.h"
+#include "PlatformUi.h"
+
+#include <exception>
+
+namespace space {
+namespace app {
+namespace catalogue {
+namespace {
+
+service::MusicCatalogueService* findCatalogue(const std::string& id) {
+    auto* services = serviceManager();
+    if (!services) return nullptr;
+    for (auto* candidate : services->getServices<service::MusicCatalogueService>())
+        if (candidate->getId() == id) return candidate;
+    return nullptr;
+}
+
+const char* noun(Kind kind) {
+    switch (kind) {
+        case Kind::Artists:    return "artists";
+        case Kind::Releases:   return "releases";
+        case Kind::Recordings: return "recordings";
+    }
+    return "entries";
+}
+
+} // namespace
+
+// ── CatalogueView ────────────────────────────────────────────────────────────
+
+CatalogueView::CatalogueView(SPElement* parent, Database* db, service::Executor background,
+                             service::Executor ui, Kind kind, const std::string& title,
+                             std::vector<MusicColumn> columns)
+    : MusicBrowseView(parent, db), m_kind(kind), m_background(std::move(background)), m_ui(std::move(ui)) {
+    addPage(noun(kind), title, "bungalow:catalog", std::move(columns), true);
+    this->tabBar->addToolButton("search", "Search...");
+}
+
+CatalogueView::~CatalogueView() {
+    m_latest->store(0);
+}
+
+bool CatalogueView::acceptsUri(const std::string& uri) {
+    const auto parsed = CatalogueUri::parse(uri);
+    return parsed && parsed->kind == m_kind;
+}
+
+void CatalogueView::navigate(const std::string& uri) {
+    const auto parsed = CatalogueUri::parse(uri);
+    if (!parsed) return;
+    m_uri = *parsed;
+    m_results = {};
+    m_error.clear();
+    m_state = State::Idle;
+    m_latest->store(++m_sequence); // abandons the previous page's fetch
+    for (SPTab* tab : this->tabBar->getTabs())
+        tab->uri = m_uri.toString();
+    refresh();
+}
+
+void CatalogueView::reload() {
+    if (m_state == State::Idle) fetch();
+    Page& page = *m_pages.front();
+    show(m_results, *page.source);
+    auto* source = findCatalogue(m_uri.serviceId);
+    page.status->setInnerText(source ? status(source->getName()) : "Catalogue unavailable");
+    page.table->invalidate();
+    this->pack();
+}
+
+void CatalogueView::fetch() {
+    auto* source = findCatalogue(m_uri.serviceId);
+    if (!source) return;
+    m_state = State::Loading;
+    const std::uint64_t sequence = m_sequence;
+    const auto latest = m_latest;
+    const service::Executor ui = m_ui;
+    const CatalogueUri uri = m_uri;
+    m_background([this, source, sequence, latest, ui, uri] {
+        // Skip pages the user has already left: catalogues are slow to ask.
+        if (latest->load() != sequence) return;
+        auto results = std::make_shared<CatalogueResults>();
+        std::string error;
+        try {
+            *results = fetchPage(*source, uri);
+        } catch (const std::exception& failure) {
+            error = failure.what();
+        }
+        ui([this, sequence, latest, results, error] {
+            // Checked on the UI thread, where the view lives and dies.
+            if (latest->load() != sequence) return;
+            m_results = std::move(*results);
+            m_error = error;
+            m_state = error.empty() ? State::Loaded : State::Failed;
+            refresh();
+        });
+    });
+}
+
+std::string CatalogueView::status(const std::string& catalogueName) const {
+    if (m_state == State::Loading) return catalogueName + " - loading...";
+    if (m_state == State::Failed) return m_error;
+
+    const bool browsing = (m_kind == Kind::Releases && !m_uri.artist.empty()) ||
+                          (m_kind == Kind::Recordings && !m_uri.release.empty());
+    if (!browsing && m_uri.query.empty())
+        return "Search the " + catalogueName + " catalogue for " + noun(m_kind);
+    std::string line = catalogueName;
+    if (m_results.size() == 0) line += std::string(" - no ") + noun(m_kind);
+    if (!browsing) line += " for \"" + m_uri.query + "\"";
+    return line;
+}
+
+void CatalogueView::openPage(Kind kind, const std::string& artist, const std::string& release) {
+    if (!m_uri.serviceId.empty())
+        open(CatalogueUri{m_uri.serviceId, kind, {}, artist, release}.toString());
+}
+
+void CatalogueView::onToolButton(const std::string& id) {
+    if (id != "search" || m_uri.serviceId.empty()) return;
+    std::vector<platform::FormField> fields(1);
+    fields[0].label = std::string("Search ") + noun(m_kind);
+    fields[0].value = m_uri.query;
+    fields[0].required = true;
+    if (platform::showFormDialog("Search Catalogue", fields) && !fields[0].value.empty())
+        open(CatalogueUri{m_uri.serviceId, m_kind, fields[0].value, {}, {}}.toString());
+}
+
+// ── Artists ──────────────────────────────────────────────────────────────────
+
+ArtistsCatalogueView::ArtistsCatalogueView(SPElement* parent, Database* db, service::Executor background,
+                                           service::Executor ui)
+    : CatalogueView(parent, db, std::move(background), std::move(ui), Kind::Artists, "Artists",
+                    {MusicColumn::Name, MusicColumn::Isni}) {}
+
+void ArtistsCatalogueView::show(const CatalogueResults& results, MusicEntityDataSource& source) {
+    std::vector<std::shared_ptr<const CatalogueArtistEntity>> rows;
+    for (const auto& artist : results.artists)
+        rows.push_back(std::make_shared<CatalogueArtistEntity>(artist));
+    source.setEntities(rows);
+}
+
+void ArtistsCatalogueView::onActivate(Page& page, int row) {
+    const auto entity = page.source->rowAs<CatalogueArtistEntity>(row);
+    if (entity && !entity->artist().id.empty())
+        openPage(Kind::Releases, entity->artist().id, {});
+}
+
+void ArtistsCatalogueView::onContextMenu(Page& page, int row) {
+    enum { ID_RELEASES = 10700 };
+    if (platform::showPopupMenu({{ID_RELEASES, "Show Releases"}}) == ID_RELEASES)
+        onActivate(page, row);
+}
+
+// ── Releases ─────────────────────────────────────────────────────────────────
+
+ReleasesCatalogueView::ReleasesCatalogueView(SPElement* parent, Database* db, service::Executor background,
+                                             service::Executor ui)
+    : CatalogueView(parent, db, std::move(background), std::move(ui), Kind::Releases, "Releases",
+                    {MusicColumn::Name, MusicColumn::Artists, MusicColumn::Date, MusicColumn::Upc}) {}
+
+void ReleasesCatalogueView::show(const CatalogueResults& results, MusicEntityDataSource& source) {
+    std::vector<std::shared_ptr<const CatalogueReleaseEntity>> rows;
+    for (const auto& release : results.releases)
+        rows.push_back(std::make_shared<CatalogueReleaseEntity>(release));
+    source.setEntities(rows);
+}
+
+void ReleasesCatalogueView::onActivate(Page& page, int row) {
+    const auto entity = page.source->rowAs<CatalogueReleaseEntity>(row);
+    if (entity && !entity->release().id.empty())
+        openPage(Kind::Recordings, {}, entity->release().id);
+}
+
+void ReleasesCatalogueView::onContextMenu(Page& page, int row) {
+    enum { ID_RECORDINGS = 10710 };
+    if (platform::showPopupMenu({{ID_RECORDINGS, "Show Recordings"}}) == ID_RECORDINGS)
+        onActivate(page, row);
+}
+
+// ── Recordings ───────────────────────────────────────────────────────────────
+
+RecordingsCatalogueView::RecordingsCatalogueView(SPElement* parent, Database* db,
+                                                 service::Executor background, service::Executor ui)
+    : CatalogueView(parent, db, std::move(background), std::move(ui), Kind::Recordings, "Recordings",
+                    {MusicColumn::Name, MusicColumn::Artists, MusicColumn::Isrc, MusicColumn::Saved,
+                     MusicColumn::Duration}) {}
+
+void RecordingsCatalogueView::show(const CatalogueResults& results, MusicEntityDataSource& source) {
+    std::vector<std::shared_ptr<const CatalogueRecordingEntity>> rows;
+    if (!results.recordings.empty() && m_db) {
+        const MusicEntityRepository library(*m_db);
+        for (const auto& recording : results.recordings)
+            rows.push_back(std::make_shared<CatalogueRecordingEntity>(recording,
+                                                                      libraryState(library, recording)));
+    }
+    source.setEntities(rows);
+}
+
+void RecordingsCatalogueView::onActivate(Page& page, int row) {
+    playFrom(page, row);
+}
+
+void RecordingsCatalogueView::onContextMenu(Page& page, int row) {
+    // Holding the entity keeps it alive when refresh() replaces the rows.
+    const auto entity = page.source->rowAs<CatalogueRecordingEntity>(row);
+    if (!entity || !m_db) return;
+    enum { ID_PLAY = 10720, ID_PLAY_WITH, ID_SAVE, ID_UNSAVE };
+    platform::MenuItems items = {{ID_PLAY, "Play"}};
+    if (!entity->isrc().empty()) items.push_back({ID_PLAY_WITH, "Play with..."});
+    items.push_back({0, ""});
+    if (entity->saved()) items.push_back({ID_UNSAVE, "Remove from Library"});
+    else items.push_back({ID_SAVE, "Save to Library"});
+
+    switch (platform::showPopupMenu(items)) {
+    case ID_PLAY:
+        playFrom(page, row);
+        break;
+    case ID_PLAY_WITH:
+        playFrom(page, row, true);
+        break;
+    case ID_SAVE:
+        saveToLibrary(*m_db, entity->recording());
+        refresh();
+        break;
+    case ID_UNSAVE:
+        removeFromLibrary(*m_db, entity->recording());
+        refresh();
+        break;
+    default:
+        break;
+    }
+}
+
+} // namespace catalogue
+} // namespace app
+} // namespace space

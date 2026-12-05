@@ -14,6 +14,10 @@ namespace service {
 /// implements MusicService as well. Entities carry the catalogue's own id plus
 /// the portable identifiers (ISRC, UPC, ISNI) when the catalogue knows them,
 /// so a hit can be resolved for playback or saved to the library.
+///
+/// Calls may block on the network, so make them off the UI thread. A search
+/// that matches nothing returns nothing; a catalogue that can't be asked
+/// (offline, rate limited, ...) throws std::runtime_error.
 class MusicCatalogueService : public virtual Service {
 public:
     struct Artist {
@@ -37,6 +41,7 @@ public:
         std::string title;
         std::string artist;
         int         durationMs = 0;
+        std::vector<std::string> artists; // credited names one by one, empty when unknown
     };
 
     virtual std::vector<Artist>    searchArtists(const std::string& query) = 0;

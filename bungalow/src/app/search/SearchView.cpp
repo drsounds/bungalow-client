@@ -103,6 +103,11 @@ SearchView::SearchView(SPElement* parent, search::SearchManager& searchManager)
     this->tabStack->appendChild(section);
     this->tabBar->addTab("overview", "Search", kPrefix);
     this->tabStack->setTabId("overview");
+
+    const std::weak_ptr<bool> alive = m_alive;
+    m_searchManager.setChangedListener([this, alive] {
+        if (!alive.expired() && !m_query.empty()) showResults();
+    });
 }
 
 bool SearchView::acceptsUri(const std::string& uri) {
@@ -119,7 +124,12 @@ std::string SearchView::queryFromUri(const std::string& uri) {
 }
 
 void SearchView::navigate(const std::string& uri) {
-    const std::string query = queryFromUri(uri);
+    m_query = queryFromUri(uri);
+    showResults();
+}
+
+void SearchView::showResults() {
+    const std::string query = m_query;
     auto results = m_searchManager.search(query);
 
     if (query.empty()) m_heading->setInnerText("Search");

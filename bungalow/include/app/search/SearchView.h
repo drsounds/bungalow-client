@@ -5,6 +5,7 @@
 
 #include "search/SearchResult.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -49,12 +50,16 @@ public:
     static std::string queryFromUri(const std::string& uri);
 
 private:
+    void showResults();
     int onRowDblClicked(SPObject* sender, SPEventArgs* args);
 
     search::SearchManager& m_searchManager;
     SearchResultsDataSource* m_results = nullptr;
     SPTextElement* m_heading = nullptr;
     SPTableElement* m_table = nullptr;
+    std::string m_query;
+    // Disarms the search manager's listener once the view is gone.
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace app

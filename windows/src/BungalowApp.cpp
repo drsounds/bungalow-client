@@ -2,6 +2,7 @@
 #include <objbase.h>
 
 #include "BungalowApp.h"
+#include "app/musicbrainz/MusicBrainzService.h"
 #include "PlayContext.h"
 #include "SPElement.h"
 #include "Database.h"
@@ -148,11 +149,15 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     // Services, selected by capability; each track is resolved to one at play
     // time. Their lookups run on the worker and report back on the UI thread.
     m_services.registerService(std::make_unique<space::service::LocalMediaService>(m_databasePath));
+    m_services.registerService(std::make_unique<space::app::musicbrainz::MusicBrainzService>(
+        space::views::ConfigView::getMusicBrainzContact()));
     m_services.startAll();
     m_worker = std::make_unique<space::service::BackgroundWorker>();
+    m_catalogueWorker = std::make_unique<space::service::BackgroundWorker>();
     const space::service::Executor ui = [](std::function<void()> task) {
         space::win::postToUi(std::move(task));
     };
+    m_uiExecutor = ui;
     // Plugins: libraries beside the application and ones the user installed.
     // Their services join the built-in ones and are started right away.
     m_plugins = std::make_unique<space::plugin::PluginManager>(m_services, ui);
@@ -269,6 +274,7 @@ void BungalowApp::shutdown() {
     m_coordinator.reset();
     m_availability.reset();
     m_worker.reset();
+    m_catalogueWorker.reset();
     // Unregisters the plugins' services and unloads their libraries.
     m_plugins.reset();
     m_python.reset();

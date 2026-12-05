@@ -1,0 +1,282 @@
+// The catalogue framework and the MusicBrainz service behind it: catalogue
+// URIs, the requests MusicBrainz is sent and how its answers are read, the
+// catalogue search provider, and saving catalogue recordings to the library.
+// No network: the service is given a canned transport. Pass --live to also ask
+// the real MusicBrainz.
+
+#include "Database.h"
+#include "app/catalogue/CatalogueEntities.h"
+#include "app/catalogue/CatalogueLibrary.h"
+#include "app/catalogue/CatalogueSearchProvider.h"
+#include "app/catalogue/CatalogueUri.h"
+#include "app/library/MusicEntityRepository.h"
+#include "app/musicbrainz/MusicBrainzService.h"
+#include "search/SearchManager.h"
+
+#include <chrono>
+#include <deque>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace space;
+using namespace space::app;
+using catalogue::CatalogueUri;
+using catalogue::Kind;
+using Recording = service::MusicCatalogueService::Recording;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char* what) {
+    if (ok) return;
+    std::cerr << "FAIL: " << what << "\n";
+    ++failures;
+}
+
+/// A MusicBrainz that answers every request with the same canned response.
+struct FakeWeb {
+    service::HttpResponse response{200, "{}", ""};
+    std::vector<std::string> urls;
+    std::string userAgent;
+
+    musicbrainz::MusicBrainzService::Transport transport() {
+        return [this](const std::string& url, const std::string& agent) {
+            urls.push_back(url);
+            userAgent = agent;
+            return response;
+        };
+    }
+};
+
+const char* const kRecordings = R"({"recordings":[
+  {"id":"r1","title":"Heroes","length":371000,"isrcs":["GBAYE7700001","X"],
+   "artist-credit":[{"name":"David Bowie","joinphrase":" & "},{"name":"Brian Eno"}]},
+  {"id":"r2","title":"Untitled","length":null}
+]})";
+
+template <class Call>
+bool throwsError(Call call) {
+    try {
+        call();
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+    return false;
+}
+
+void testUris() {
+    const CatalogueUri uri{"com.acme:catalogue", Kind::Releases, "AC/DC & #1 ?", "a-b", ""};
+    const std::string text = uri.toString();
+    check(text.find('#') == std::string::npos && text.find(' ') == std::string::npos,
+          "parameters are encoded");
+    const auto parsed = CatalogueUri::parse(text);
+    check(parsed && parsed->serviceId == uri.serviceId && parsed->kind == Kind::Releases &&
+              parsed->query == uri.query && parsed->artist == "a-b" && parsed->release.empty(),
+          "a catalogue URI round-trips, colons in the service id included");
+    check(CatalogueUri{"musicbrainz", Kind::Artists, "", "", ""}.toString() ==
+              "bungalow:catalog:musicbrainz:artists",
+          "a page without parameters has no query");
+    check(!CatalogueUri::parse("bungalow:catalog:musicbrainz:labels") &&
+              !CatalogueUri::parse("bungalow:catalog:artists") &&
+              !CatalogueUri::parse("bungalow:library:artists"),
+          "other URIs are not catalogue pages");
+    check(catalogue::formatDuration(0).empty() && catalogue::formatDuration(61000) == "1:01" &&
+              catalogue::formatDuration(3725000) == "1:02:05",
+          "durations are formatted");
+}
+
+void testMusicBrainz() {
+    FakeWeb web;
+    musicbrainz::MusicBrainzService service("me@example.org\r\nX: y", web.transport(),
+                                            std::chrono::milliseconds(0));
+    check(service.searchArtists("  ").empty() && web.urls.empty(), "a blank search asks nothing");
+
+    web.response.body = R"({"artists":[{"id":"a1","name":"Bowie","isnis":["0000000114448576"]}, 7]})";
+    const auto artists = service.searchArtists("david bowie");
+    check(artists.size() == 1 && artists[0].id == "a1" && artists[0].name == "Bowie" &&
+              artists[0].isni == "0000000114448576",
+          "artists are read");
+    check(web.urls.back() == "https://musicbrainz.org/ws/2/artist?query=david%20bowie&limit=25&fmt=json",
+          "the search URL");
+    check(web.userAgent == "Bungalow/1.0.0 ( me@example.orgX: y )", "the contact can't add headers");
+    service.setContact("");
+    service.searchArtists("x");
+    check(web.userAgent == "Bungalow/1.0.0", "no contact, no parentheses");
+
+    web.response.body = R"({"releases":[{"id":"l1","title":"Low","date":"1977","barcode":null,
+        "artist-credit":[{"name":"David Bowie"}]}]})";
+    const auto releases = service.browseReleasesByArtist("a1", -3, 500);
+    check(releases.size() == 1 && releases[0].title == "Low" && releases[0].releaseDate == "1977" &&
+              releases[0].upc.empty() && releases[0].artist == "David Bowie",
+          "releases are read");
+    check(web.urls.back() ==
+              "https://musicbrainz.org/ws/2/release?artist=a1&inc=artist-credits&limit=100&offset=0&fmt=json",
+          "browsing is clamped to MusicBrainz's limits");
+
+    web.response.body = kRecordings;
+    const auto recordings = service.browseRecordingsByRelease("l1", 0, 100);
+    check(recordings.size() == 2 && recordings[0].isrc == "GBAYE7700001" &&
+              recordings[0].artist == "David Bowie & Brian Eno" && recordings[0].artists.size() == 2 &&
+              recordings[0].durationMs == 371000,
+          "recordings are read");
+    check(recordings[1].isrc.empty() && recordings[1].artist.empty() && recordings[1].durationMs == 0,
+          "missing fields stay empty");
+    check(web.urls.back().find("inc=artist-credits+isrcs") != std::string::npos,
+          "browsed recordings ask for credits and ISRCs");
+
+    const auto byIsrc = service.getRecordingByIsrc("gb-aye-77-00001");
+    check(byIsrc && byIsrc->isrc == "GBAYE7700001" &&
+              web.urls.back().find("/isrc/GBAYE7700001?inc=artist-credits&fmt=json") != std::string::npos,
+          "an ISRC is looked up");
+    const std::size_t asked = web.urls.size();
+    check(!service.getRecordingByIsrc("../artist") && !service.getReleaseByUpc("12 OR *") &&
+              !service.getArtistByIsni("") && web.urls.size() == asked,
+          "malformed identifiers are not sent");
+    web.response.body = R"({"releases":[]})";
+    check(!service.getReleaseByUpc("5099749994324"), "an unknown barcode finds nothing");
+    check(web.urls.back().find("release?query=barcode%3A5099749994324&limit=1") != std::string::npos,
+          "a UPC is searched as a barcode");
+
+    web.response = {404, "", ""};
+    check(!service.getRecordingByIsrc("GBAYE7700001"), "not found is not an error");
+    web.response = {503, "", ""};
+    const std::size_t attempts = web.urls.size();
+    check(throwsError([&] { service.searchReleases("low"); }) && web.urls.size() == attempts + 3,
+          "being rate limited is retried twice, then an error");
+    web.response = {0, "", "offline"};
+    check(throwsError([&] { service.searchReleases("low"); }), "being offline is an error");
+    web.response = {200, "<html>", ""};
+    check(throwsError([&] { service.searchReleases("low"); }), "an unreadable answer is an error");
+
+    web.response = {200, "{}", ""};
+    musicbrainz::MusicBrainzService slow("", web.transport(), std::chrono::milliseconds(60));
+    const auto started = std::chrono::steady_clock::now();
+    slow.searchArtists("a");
+    slow.searchArtists("b");
+    check(std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(60),
+          "requests are spaced out");
+
+    web.response.body = kRecordings;
+    const auto page = catalogue::fetchPage(service, *CatalogueUri::parse("bungalow:catalog:musicbrainz:recordings?release=l1"));
+    check(page.recordings.size() == 2 && page.size() == 2, "a drill-down page browses");
+    const std::size_t before = web.urls.size();
+    check(catalogue::fetchPage(service, {"musicbrainz", Kind::Releases, "", "", ""}).size() == 0 &&
+              web.urls.size() == before,
+          "a page with nothing to look for asks nothing");
+}
+
+void testSearchProvider() {
+    FakeWeb web;
+    musicbrainz::MusicBrainzService service("", web.transport(), std::chrono::milliseconds(0));
+    std::deque<std::function<void()>> background;
+    int changes = 0;
+    auto searches = std::make_unique<search::SearchManager>();
+    searches->registerAspect(std::make_unique<CatalogueSearchProvider>(
+        [&service] { return std::vector<service::MusicCatalogueService*>{&service}; },
+        [&background](std::function<void()> task) { background.push_back(std::move(task)); },
+        service::inlineExecutor(), [&changes] { ++changes; }));
+    const auto runBackground = [&background] {
+        while (!background.empty()) {
+            auto task = std::move(background.front());
+            background.pop_front();
+            task();
+        }
+    };
+
+    web.response.body = R"({"artists":[{"id":"a1","name":"Bowie"}],"releases":[{"id":"l1","title":"Low"}]})";
+    auto results = searches->search("bowie");
+    check(results.size() == 1 && results[0].title == "Searching MusicBrainz..." && web.urls.empty(),
+          "the UI thread never asks the catalogue");
+    searches->search(" bowie ");
+    check(background.size() == 1, "a pending query is not asked twice");
+    runBackground();
+    results = searches->search("bowie");
+    check(changes == 1 && results.size() == 2 && web.urls.size() == 2, "the answers are cached");
+    check(results[0].uri == "bungalow:catalog:musicbrainz:releases?artist=a1" &&
+              results[1].uri == "bungalow:catalog:musicbrainz:recordings?release=l1",
+          "hits drill into the catalogue");
+
+    web.response = {0, "", "offline"};
+    searches->search("eno");
+    runBackground();
+    results = searches->search("eno");
+    check(results.size() == 1 && results[0].title == "MusicBrainz is unavailable" && background.empty(),
+          "a failure is reported, not retried at once");
+
+    web.response = {200, "{}", ""};
+    searches->search("iggy");
+    searches.reset();
+    runBackground();
+    check(changes == 2, "answers arriving after the provider is gone are dropped");
+}
+
+void testLibrary() {
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path() / "bungalow-catalogue-test.db";
+    std::error_code ec;
+    fs::remove(path, ec);
+    {
+        Database db(path.generic_string());
+        Recording heroes{"r1", "GBAYE7700001", "Heroes", "David Bowie & Brian Eno", 371000,
+                         {"David Bowie", "Brian Eno"}};
+        check(!catalogue::libraryState(MusicEntityRepository(db), heroes).saved, "nothing saved yet");
+        const auto trackId = catalogue::saveToLibrary(db, heroes);
+        auto state = catalogue::libraryState(MusicEntityRepository(db), heroes);
+        check(trackId > 0 && state.saved && state.trackId == trackId, "a recording is saved");
+        check(db.getAllArtists().size() == 2, "its artists are added");
+        check(catalogue::saveToLibrary(db, heroes) == trackId && db.getAllRecordings().size() == 1,
+              "saving again adds nothing");
+        catalogue::removeFromLibrary(db, heroes);
+        state = catalogue::libraryState(MusicEntityRepository(db), heroes);
+        check(!state.saved && state.trackId == trackId, "removing keeps the track");
+
+        Recording untitled{"r2", "", "Untitled", "david bowie", 0, {"david bowie"}};
+        const auto other = catalogue::saveToLibrary(db, untitled);
+        check(other > 0 && other != trackId && catalogue::saveToLibrary(db, untitled) == other &&
+                  db.getAllRecordings().size() == 2 && db.getAllArtists().size() == 2,
+              "without an ISRC, a recording is matched by title and artists");
+
+        const catalogue::CatalogueRecordingEntity row(heroes, state);
+        check(row.text(MusicColumn::Duration) == "6:11" && row.text(MusicColumn::Saved).empty() &&
+                  row.uri() == "musik:isrc:GBAYE7700001",
+              "a catalogue row");
+    }
+    fs::remove(path, ec);
+}
+
+void testLive() {
+    musicbrainz::MusicBrainzService service;
+    try {
+        const auto artists = service.searchArtists("Kraftwerk");
+        check(!artists.empty(), "live: artists are found");
+        if (artists.empty()) return;
+        const auto releases = service.browseReleasesByArtist(artists.front().id, 0, 5);
+        check(!releases.empty() && !releases.front().artist.empty(), "live: releases are browsed");
+        if (releases.empty()) return;
+        const auto recordings = service.browseRecordingsByRelease(releases.front().id, 0, 5);
+        check(!recordings.empty(), "live: recordings are browsed");
+        std::cout << artists.front().name << " / " << releases.front().title << " / "
+                  << (recordings.empty() ? "" : recordings.front().title) << "\n";
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << "\n";
+        check(false, "live: MusicBrainz answers");
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    testUris();
+    testMusicBrainz();
+    testSearchProvider();
+    testLibrary();
+    if (argc > 1 && std::string(argv[1]) == "--live") testLive();
+    if (failures) return 1;
+    std::cout << "catalogue tests passed\n";
+    return 0;
+}
