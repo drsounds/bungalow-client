@@ -32,6 +32,7 @@ enum class MusicColumn {
     Isni,
     Isrc,
     Upc,
+    Duration,
 };
 
 /** The heading of @p column. */

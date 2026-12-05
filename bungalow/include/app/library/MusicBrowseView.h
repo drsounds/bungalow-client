@@ -13,6 +13,7 @@ class Database;
 
 namespace space {
     class SPTableElement;
+    class SPTextElement;
     class SPObject;
     class SPEventArgs;
 
@@ -49,11 +50,16 @@ namespace space {
                 std::string                            id;
                 SPTableElement*                        table = nullptr;
                 std::unique_ptr<MusicEntityDataSource> source;
+                SPTextElement*                         status = nullptr; // line above the table, if any
             };
 
-            /** Add a tab with its table. Pages are shown in the order added. */
+            /**
+             * Add a tab with its table. Pages are shown in the order added.
+             * @p withStatus puts a line of text above the table, Page::status.
+             */
             Page& addPage(const std::string& id, const std::string& title,
-                          const std::string& uri, std::vector<MusicColumn> columns);
+                          const std::string& uri, std::vector<MusicColumn> columns,
+                          bool withStatus = false);
 
             /** Point every tab at @p uri + "#<page id>" (for per-entity detail views). */
             void setTabBaseUri(const std::string& uri);

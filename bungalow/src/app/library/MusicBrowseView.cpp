@@ -7,6 +7,7 @@
 #include "SPTabBarElement.h"
 #include "SPTabStackElement.h"
 #include "SPTableElement.h"
+#include "SPTextElement.h"
 
 #include "BungalowApp.h"
 #include "Database.h"
@@ -77,7 +78,8 @@ MusicBrowseView::~MusicBrowseView() {}
 MusicBrowseView::Page& MusicBrowseView::addPage(const std::string& id,
 												const std::string& title,
 												const std::string& uri,
-												std::vector<MusicColumn> columns) {
+												std::vector<MusicColumn> columns,
+												bool withStatus) {
 	auto page = std::make_unique<Page>();
 	page->id = id;
 	page->source = std::make_unique<MusicEntityDataSource>(std::move(columns));
@@ -88,6 +90,12 @@ MusicBrowseView::Page& MusicBrowseView::addPage(const std::string& id,
 	section->setId(id);
 	section->setStringAttribute("title", title);
 	section->setFlex(1);
+
+	if (withStatus) {
+		page->status = new SPTextElement(section);
+		page->status->setHeight(28);
+		section->appendChild(page->status);
+	}
 
 	page->table = new SPTableElement(section, page->source.get());
 	page->table->fullView = true;

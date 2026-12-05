@@ -4,6 +4,9 @@
 #include "SPHBoxElement.h"
 #include "SPVBoxElement.h"
 #include "SPInputElement.h"
+#include "app/AppContext.h"
+#include "app/musicbrainz/MusicBrainzService.h"
+#include "service/ServiceManager.h"
 #include "SPEventArgs.h"
 #include "SPWindowElement.h"
 #include "SPColor.h"
@@ -317,6 +320,14 @@ ConfigView::ConfigView(SPElement *parent) : SPViewElement(parent) {
     m_federatedHandleInput->setHeight(28);
     this->appendChild(m_federatedHandleInput);
 
+    // ── MusicBrainz section ────────────────────────────────────────────────
+    makeLabel(this, "MusicBrainz Contact (optional e-mail or URL, sent to MusicBrainz)", 20);
+
+    m_musicBrainzContactInput = new SPInputElement(this);
+    m_musicBrainzContactInput->setId("musicBrainzContactInput");
+    m_musicBrainzContactInput->setHeight(28);
+    this->appendChild(m_musicBrainzContactInput);
+
     loadSettings();
 }
 
@@ -374,6 +385,20 @@ bool ConfigView::getForceExternalLinks() {
         } catch (...) {}
     }
     return false;
+}
+
+string ConfigView::getMusicBrainzContact() {
+    std::ifstream file(getSettingsPath());
+    if (file.is_open()) {
+        std::ostringstream ss;
+        ss << file.rdbuf();
+        try {
+            nlohmann::json obj = nlohmann::json::parse(ss.str());
+            if (obj.contains("musicBrainzContact") && obj.at("musicBrainzContact").is_string())
+                return obj.at("musicBrainzContact").get<string>();
+        } catch (...) {}
+    }
+    return "";
 }
 
 // ── Button state helpers ──────────────────────────────────────────────────────
@@ -499,6 +524,8 @@ void ConfigView::loadSettings() {
         m_musicFolderInput->setValue(DownloadManager::getMusicFolder());
     if (m_federatedHandleInput)
         m_federatedHandleInput->setValue(getFederatedHandle());
+    if (m_musicBrainzContactInput)
+        m_musicBrainzContactInput->setValue(getMusicBrainzContact());
 }
 
 void ConfigView::saveSettings() {
@@ -538,6 +565,8 @@ void ConfigView::saveSettings() {
     // An invalid handle is not saved; the field shows the current one again on load.
     if (m_federatedHandleInput && playlist::Upsl::isValidHandle(m_federatedHandleInput->getValue()))
         obj["federatedHandle"] = m_federatedHandleInput->getValue();
+    if (m_musicBrainzContactInput)
+        obj["musicBrainzContact"] = m_musicBrainzContactInput->getValue();
 
     std::ofstream file(getSettingsPath());
     if (file.is_open()) {
@@ -546,6 +575,11 @@ void ConfigView::saveSettings() {
     }
 
     // Apply all settings instantly
+    if (m_musicBrainzContactInput)
+        if (auto* services = app::serviceManager())
+            for (auto* musicBrainz : services->getServices<app::musicbrainz::MusicBrainzService>())
+                musicBrainz->setContact(m_musicBrainzContactInput->getValue());
+
     auto *win = this->getWindowElement();
     if (!win) return;
 

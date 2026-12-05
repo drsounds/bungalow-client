@@ -38,6 +38,9 @@ public:
     /// The "forceExternalLinks" setting: web links open in the system
     /// browser even when they could be shown in a site view.
     static bool getForceExternalLinks();
+    /// The "musicBrainzContact" setting: the e-mail address or URL sent to
+    /// MusicBrainz in the User-Agent, "" (the default) for none.
+    static string getMusicBrainzContact();
     void loadSettings();
     void saveSettings();
 
@@ -67,6 +70,7 @@ private:
     SPInputElement*  m_downloadsFolderInput   = nullptr;
     SPInputElement*  m_musicFolderInput       = nullptr;
     SPInputElement*  m_federatedHandleInput   = nullptr;
+    SPInputElement*  m_musicBrainzContactInput = nullptr;
     SPButtonElement* m_browseDownloadsBtn     = nullptr;
     SPButtonElement* m_browseMusicBtn         = nullptr;
     SPButtonElement* m_developerModeButton    = nullptr;

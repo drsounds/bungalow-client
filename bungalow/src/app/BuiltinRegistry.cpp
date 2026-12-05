@@ -1,6 +1,7 @@
 #include "app/BuiltinRegistry.h"
 
 #include "app/accounts/AccountsFeature.h"
+#include "app/catalogue/CatalogueConcept.h"
 #include "app/database/DatabaseFeature.h"
 #include "app/downloads/DownloadsFeature.h"
 #include "app/library/LibraryConcept.h"
@@ -22,6 +23,7 @@ void registerBuiltins(feature::FeatureManager& features, concepts::ConceptManage
     features.registerAspect(std::make_unique<SettingsFeature>());
     concepts.registerAspect(std::make_unique<LibraryConcept>());
     concepts.registerAspect(std::make_unique<MusicConcept>());
+    concepts.registerAspect(std::make_unique<CatalogueConcept>());
     features.registerAspect(std::make_unique<DownloadsFeature>());
     features.registerAspect(std::make_unique<AccountsFeature>());
     features.registerAspect(std::make_unique<DatabaseFeature>());

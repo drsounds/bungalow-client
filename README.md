@@ -1,6 +1,10 @@
 # Bungalow Client
 
-BungalowClient is a C++ music and media manager app.
+BungalowClient is a C++ music and media manager app intended for creators to locally manage their creativity.
+
+It is based on Concept and Aspects of concepts, for listening and production of music, games etc.
+
+The technical decisions and architecture takes inspiration from the early Spotify clients with an own C++ based desktop app.
 
 It uses an own written GUI framework called **Space** which is a lightweight abstract GUI framework that aims to create an alternate protocol for serving content over the internet
 
@@ -10,6 +14,37 @@ The project site is at https://drsounds.github.io/bungalow-client/ and the
 documentation is at https://drsounds.github.io/bungalow-client/docs/. Its
 source is in [`docs/`](docs/); run `npm install && npm start` there to preview
 it locally.
+
+## Music catalogues
+
+The **Catalogs** section of the sidebar browses online music catalogues.
+[MusicBrainz](https://musicbrainz.org/) is built in, and C++ and Python plugins
+can add more.
+
+* Each catalogue has Artists, Releases and Recordings pages. **Search...** on a
+  page searches it; opening an artist lists their releases, and opening a
+  release lists its recordings. A page shows at most 25 search results, or 100
+  entries when listing an artist's releases or a release's recordings.
+* The global search also lists artists and releases from the catalogues. They
+  are fetched in the background and appear when the answers arrive.
+* Right-click a recording to save it to the library, with its artists, or to
+  remove it again. Removing keeps the recording and its track in the library.
+* A recording plays if the library has a file for it, or if an installed music
+  service can resolve its ISRC. Otherwise it is greyed out.
+* MusicBrainz asks clients for a way to contact them. You can enter an e-mail
+  address or URL in Settings under **MusicBrainz Contact**; it is empty by
+  default. Requests are at least a second apart, and one that a busy server
+  turns away is tried twice more.
+
+Every installed catalogue gets the same pages and search hits. To write one,
+see [Music catalogues in the plugin docs](docs/docs/architecture/plugins.md#music-catalogues)
+and the samples in
+[`bungalow/examples/plugin/catalogue`](bungalow/examples/plugin/catalogue).
+Built-in ones implement
+[`MusicCatalogueService.h`](bungalow/include/service/MusicCatalogueService.h)
+directly.
+
+HTTP requests use WinHTTP on Windows and need the `curl` command elsewhere.
 
 ## Building
 

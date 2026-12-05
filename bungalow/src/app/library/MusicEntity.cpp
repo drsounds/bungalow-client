@@ -66,6 +66,7 @@ std::string musicColumnTitle(MusicColumn column) {
     case MusicColumn::Isni:           return "ISNI";
     case MusicColumn::Isrc:           return "ISRC";
     case MusicColumn::Upc:            return "UPC";
+    case MusicColumn::Duration:       return "Duration";
     }
     return "";
 }

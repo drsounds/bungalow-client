@@ -1,5 +1,7 @@
 #pragma once
 
+#include "service/BackgroundWorker.h"
+
 #include <sqlite3.h>
 
 class Database;
@@ -16,6 +18,13 @@ Database* database();
 sqlite3* databaseHandle();
 DownloadManager* downloadManager();
 service::ServiceManager* serviceManager();
+
+/// Runs tasks on the thread remote catalogues are asked on, apart from the one
+/// playback lookups use. Tasks are dropped once the app is shutting down.
+/// Call it on the UI thread.
+service::Executor catalogueExecutor();
+/// Runs tasks on the UI thread. The executor may be used from any thread.
+service::Executor uiExecutor();
 
 } // namespace app
 } // namespace space

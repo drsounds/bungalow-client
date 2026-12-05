@@ -4,6 +4,7 @@
 
 #include "plugin/ComServiceAdapter.h"
 #include "plugin/PluginManager.h"
+#include "service/MusicCatalogueService.h"
 #include "service/MusicService.h"
 #include "service/ServiceManager.h"
 #include "service/SessionCipher.h"
@@ -301,7 +302,53 @@ void testSampleLibrary() {
 
 } // namespace
 
+/// The sample catalogue plugin: a service that is a catalogue and nothing else.
+void testCataloguePlugin() {
+    ServiceManager services;
+    services.startAll();
+    PluginManager plugins(services, [](std::function<void()> task) { task(); });
+    check(plugins.loadDirectory(BUNGALOW_TEST_CATALOGUE_PLUGIN_DIR, PluginSource::External) == 1,
+          "the sample catalogue library loads");
+
+    const auto catalogues = services.getServices<MusicCatalogueService>();
+    check(catalogues.size() == 1 && catalogues[0]->getId() == "sample.catalogue" &&
+              services.getServices<MediaService>().empty(),
+          "its service is a catalogue, and only that");
+    if (catalogues.size() != 1) return;
+    MusicCatalogueService& catalogue = *catalogues[0];
+
+    const auto artists = catalogue.searchArtists("sample");
+    check(artists.size() == 1 && artists[0].id == "a1" && artists[0].name == "Sample Artist" &&
+              artists[0].isni == "0000000000000001",
+          "artists cross the ABI");
+    const auto releases = catalogue.browseReleasesByArtist("a1", 0, 10);
+    check(releases.size() == 1 && releases[0].title == "Sample Album" && releases[0].releaseDate == "2001" &&
+              releases[0].upc == "0000000000017" && releases[0].artist == "Sample Artist",
+          "releases too");
+    const auto recordings = catalogue.browseRecordingsByRelease("r1", 0, 10);
+    check(recordings.size() == 1 && recordings[0].isrc == "SAMPLE0000001" && recordings[0].durationMs == 180000 &&
+              recordings[0].artists == std::vector<std::string>{"Sample Artist", "Guest"},
+          "and recordings, with their credits");
+    check(catalogue.getRecordingByIsrc("SAMPLE0000001").has_value() &&
+              !catalogue.getRecordingByIsrc("NOPE").has_value(),
+          "lookups find one entry or none");
+    check(catalogue.searchReleases("sample").empty() && !catalogue.getArtistByIsni("x").has_value(),
+          "what a catalogue can't do finds nothing");
+    std::string error;
+    try {
+        catalogue.searchArtists("offline");
+    } catch (const std::runtime_error& e) {
+        error = e.what();
+    }
+    check(error == "The sample catalogue is offline", "a failure carries the plugin's explanation");
+
+    check(plugins.setEnabled("se.bungalow.samplecatalogue", false) &&
+              services.getServices<MusicCatalogueService>().empty(),
+          "disabling removes the catalogue");
+}
+
 int main() {
+    testCataloguePlugin();
     testComObject();
     testManagerInProcess();
     testSampleLibrary();

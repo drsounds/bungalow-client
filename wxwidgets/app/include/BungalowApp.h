@@ -53,6 +53,11 @@ protected:
     std::shared_ptr<space::service::AvailabilityResolver> m_availability;
     /// Where service lookups run, one at a time.
     std::unique_ptr<space::service::BackgroundWorker>    m_worker;
+    // Where remote catalogues are asked: apart from m_worker, so a slow one
+    // never holds up playback.
+    std::unique_ptr<space::service::BackgroundWorker>    m_catalogueWorker;
+    // Runs tasks on the UI thread.
+    space::service::Executor                             m_uiExecutor;
     // The embedded interpreter for plugins written in Python; null when this
     // build has none. Declared before m_plugins: it must outlive their objects.
     std::unique_ptr<space::plugin::PythonHost>           m_python;
@@ -112,6 +117,9 @@ public:
 
     /// Installed services; select them by capability with getServices<T>().
     space::service::ServiceManager& getServiceManager() { return m_services; }
+    // Null before the services are set up and during shutdown.
+    space::service::BackgroundWorker* getCatalogueWorker() const { return m_catalogueWorker.get(); }
+    space::service::Executor getUiExecutor() const { return m_uiExecutor; }
     // Null before the services are set up.
     space::plugin::PluginManager* getPluginManager() { return m_plugins.get(); }
     /// Null before OnInit().

@@ -3,6 +3,7 @@
 #include "aspect/BaseAspectManager.h"
 #include "search/SearchProvider.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,15 @@ public:
     /// and keep provider order within a kind. A provider that throws is
     /// skipped. A blank query returns nothing.
     std::vector<SearchResult> search(const std::string& query) const;
+
+    /// Called, on the UI thread, by a provider whose results arrived late:
+    /// whoever shows results should search again.
+    void notifyChanged() const { if (m_changed) m_changed(); }
+    /// The one listener to notifyChanged().
+    void setChangedListener(std::function<void()> listener) { m_changed = std::move(listener); }
+
+private:
+    std::function<void()> m_changed;
 };
 
 } // namespace search

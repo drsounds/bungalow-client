@@ -155,7 +155,7 @@ else()
 endif()
 
 if(WIN32)
-    list(APPEND PLATFORM_LIBRARIES crypt32) # DPAPI, for the encrypted session data
+    list(APPEND PLATFORM_LIBRARIES crypt32 winhttp) # DPAPI for session data, HTTP for catalogues
 endif()
 list(APPEND PLATFORM_LIBRARIES ${CMAKE_DL_LIBS}) # plugin libraries (dlopen)
 
@@ -427,6 +427,27 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME bungalow-music-entity-test COMMAND bungalow-music-entity-test)
 
+        add_executable(bungalow-catalogue-test
+            bungalow/tests/CatalogueTest.cpp
+            bungalow/src/Database.cpp
+            bungalow/src/app/catalogue/CatalogueEntities.cpp
+            bungalow/src/app/catalogue/CatalogueLibrary.cpp
+            bungalow/src/app/catalogue/CatalogueSearchProvider.cpp
+            bungalow/src/app/catalogue/CatalogueUri.cpp
+            bungalow/src/app/library/MusicEntity.cpp
+            bungalow/src/app/library/MusicEntityRepository.cpp
+            bungalow/src/app/musicbrainz/MusicBrainzService.cpp
+            bungalow/src/search/SearchManager.cpp
+            bungalow/src/service/HttpClient.cpp
+            bungalow/src/service/SessionCipher.cpp
+            ${BUNGALOW_MODEL_SOURCES})
+        target_include_directories(bungalow-catalogue-test PRIVATE bungalow/include)
+        target_link_libraries(bungalow-catalogue-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
+        if(WIN32)
+            target_link_libraries(bungalow-catalogue-test PRIVATE crypt32 winhttp)
+        endif()
+        add_test(NAME bungalow-catalogue-test COMMAND bungalow-catalogue-test)
+
         add_executable(bungalow-production-test
             bungalow/tests/ProductionTest.cpp
             bungalow/src/Database.cpp
@@ -467,6 +488,15 @@ if(BUILD_TESTING)
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-plugins"
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-plugins")
 
+        # The sample catalogue plugin, in a folder of its own.
+        add_library(bungalow-sample-catalogue-plugin MODULE bungalow/examples/plugin/catalogue/SampleCatalogue.cpp)
+        target_include_directories(bungalow-sample-catalogue-plugin PRIVATE bungalow/include)
+        set_target_properties(bungalow-sample-catalogue-plugin PROPERTIES
+            PREFIX ""
+            CXX_VISIBILITY_PRESET hidden
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-catalogue-plugins"
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-catalogue-plugins")
+
         add_executable(bungalow-plugin-test
             bungalow/tests/PluginTest.cpp
             bungalow/src/models/SPSession.cpp
@@ -479,12 +509,13 @@ if(BUILD_TESTING)
             bungalow/src/service/SessionCipher.cpp)
         target_include_directories(bungalow-plugin-test PRIVATE bungalow/include)
         target_compile_definitions(bungalow-plugin-test PRIVATE
-            BUNGALOW_TEST_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-plugin>")
+            BUNGALOW_TEST_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-plugin>"
+            BUNGALOW_TEST_CATALOGUE_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-catalogue-plugin>")
         target_link_libraries(bungalow-plugin-test PRIVATE nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
         if(WIN32)
             target_link_libraries(bungalow-plugin-test PRIVATE crypt32)
         endif()
-        add_dependencies(bungalow-plugin-test bungalow-sample-plugin)
+        add_dependencies(bungalow-plugin-test bungalow-sample-plugin bungalow-sample-catalogue-plugin)
         add_test(NAME bungalow-plugin-test COMMAND bungalow-plugin-test)
 
         if(BUNGALOW_ENABLE_PYTHON)

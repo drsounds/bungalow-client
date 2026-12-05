@@ -99,6 +99,41 @@ class Track:
         self.artist = artist
 
 
+class Artist:
+    """An artist in a catalogue. `id` is the catalogue's own id for it."""
+
+    def __init__(self, id, name, isni=""):
+        self.id = id
+        self.name = name
+        self.isni = isni
+
+
+class Release:
+    """A release in a catalogue. `artist` is the credit as displayed,
+    `release_date` ISO 8601, possibly partial ("1977")."""
+
+    def __init__(self, id, title, artist="", release_date="", upc="", cover_art_uri=""):
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.release_date = release_date
+        self.upc = upc
+        self.cover_art_uri = cover_art_uri
+
+
+class Recording:
+    """A recording in a catalogue. `artists` names the credited artists one by
+    one; `artist`, the credit as displayed, defaults to them joined."""
+
+    def __init__(self, id, title, artist="", isrc="", duration_ms=0, artists=()):
+        self.id = id
+        self.title = title
+        self.artists = list(artists)
+        self.artist = artist or ", ".join(self.artists)
+        self.isrc = isrc
+        self.duration_ms = duration_ms
+
+
 class _NoPlayback:
     def state(self, state): pass
     def position(self, position_ms, duration_ms): pass
@@ -113,6 +148,8 @@ class Service:
     - login()                          -> it has accounts
     - load_uri() (and play(), ...)     -> it plays media
     - lookup() / lookup_by_title_artist(), with load_uri() -> it plays music
+    - any search_*(), *_by_isni/upc/isrc() or *_by_artist/release()
+                                       -> it is a music catalogue
     """
 
     id = ""            # stable and unique, e.g. "acme.stream"
@@ -154,6 +191,18 @@ class Service:
     def lookup(self, isrc): return None
     def lookup_by_title_artist(self, title, artist): return None
 
+    # Catalogue: return lists of Artist / Release / Recording, or for a
+    # lookup one of them or None. Called on a background thread; raise an
+    # exception when the catalogue can't be asked.
+    def search_artists(self, query): return []
+    def search_releases(self, query): return []
+    def search_recordings(self, query): return []
+    def artist_by_isni(self, isni): return None
+    def release_by_upc(self, upc): return None
+    def recording_by_isrc(self, isrc): return None
+    def releases_by_artist(self, artist_id, offset, limit): return []
+    def recordings_by_release(self, release_id, offset, limit): return []
+
     # -- Called by the host ---------------------------------------------------
     def _host_caps(self):
         cls, caps = type(self), 0
@@ -161,6 +210,7 @@ class Service:
         if cls.load_uri is not Service.load_uri: caps |= 2
         if (cls.lookup is not Service.lookup
                 or cls.lookup_by_title_artist is not Service.lookup_by_title_artist): caps |= 4
+        if any(getattr(cls, method) is not getattr(Service, method) for method in _CATALOGUE): caps |= 8
         return caps
 
     def _host_supports_login(self):
@@ -182,6 +232,40 @@ class Service:
 
     def _host_lookup_by_title_artist(self, title, artist):
         return _pack_track(self.lookup_by_title_artist(title, artist))
+
+    def _host_catalogue(self, method, *args):
+        """The catalogue method's answer as a list of tuples."""
+        kind, single = _CATALOGUE[method]
+        found = getattr(self, method)(*args)
+        if single: found = [] if found is None else [found]
+        return [_pack_entity(kind, entity) for entity in found or ()]
+
+
+# Catalogue methods: what they return, and whether it is just one.
+_CATALOGUE = {
+    "search_artists": (Artist, False),
+    "search_releases": (Release, False),
+    "search_recordings": (Recording, False),
+    "artist_by_isni": (Artist, True),
+    "release_by_upc": (Release, True),
+    "recording_by_isrc": (Recording, True),
+    "releases_by_artist": (Release, False),
+    "recordings_by_release": (Recording, False),
+}
+)PY"
+// In two literals: MSVC limits the length of one.
+R"PY(
+def _text(value):
+    return "" if value is None else str(value)
+
+
+def _pack_entity(kind, e):
+    if not isinstance(e, kind): raise TypeError("expected a bungalow." + kind.__name__)
+    if kind is Artist: return (_text(e.id), _text(e.isni), _text(e.name))
+    if kind is Release:
+        return tuple(map(_text, (e.id, e.upc, e.title, e.artist, e.release_date, e.cover_art_uri)))
+    return (_text(e.id), _text(e.isrc), _text(e.title), _text(e.artist), int(e.duration_ms or 0),
+            [_text(name) for name in e.artists])
 
 
 class _Login:
@@ -233,6 +317,7 @@ def _load(path, module_name):
 constexpr int kCapAuth = 1;
 constexpr int kCapMedia = 2;
 constexpr int kCapMusic = 4;
+constexpr int kCapCatalogue = 8;
 
 void report(const std::string& where, const std::string& what) {
     std::cerr << "[python plugin] " << where << ": " << what << std::endl;
@@ -326,7 +411,8 @@ struct NativeContext {
 
 // ── PyService ────────────────────────────────────────────────────────────────
 
-class PyService final : public ComObject<IService, IAuthAspect, IMediaService, IMusicService> {
+class PyService final
+    : public ComObject<IService, IAuthAspect, IMediaService, IMusicService, ICatalogueService> {
 public:
     /// GIL held.
     PyService(py::object object, int caps)
@@ -347,7 +433,8 @@ public:
     Result BUNGALOW_CALL QueryInterface(const Guid& iid, void** out) override {
         const bool refused = (iid == IID_IAuthAspect && !(m_caps & kCapAuth)) ||
                              (iid == IID_IMediaService && !(m_caps & kCapMedia)) ||
-                             (iid == IID_IMusicService && !(m_caps & kCapMusic));
+                             (iid == IID_IMusicService && !(m_caps & kCapMusic)) ||
+                             (iid == IID_ICatalogueService && !(m_caps & kCapCatalogue));
         if (refused) {
             if (out) *out = nullptr;
             return kNoInterface;
@@ -437,7 +524,86 @@ public:
         });
     }
 
+    // ICatalogueService
+    Result BUNGALOW_CALL SearchArtists(const char* query, ICatalogueResults* results) override {
+        return artists("search_artists", results, query);
+    }
+    Result BUNGALOW_CALL SearchReleases(const char* query, ICatalogueResults* results) override {
+        return releases("search_releases", results, query);
+    }
+    Result BUNGALOW_CALL SearchRecordings(const char* query, ICatalogueResults* results) override {
+        return recordings("search_recordings", results, query);
+    }
+    Result BUNGALOW_CALL LookupArtistByIsni(const char* isni, ICatalogueResults* results) override {
+        return artists("artist_by_isni", results, isni);
+    }
+    Result BUNGALOW_CALL LookupReleaseByUpc(const char* upc, ICatalogueResults* results) override {
+        return releases("release_by_upc", results, upc);
+    }
+    Result BUNGALOW_CALL LookupRecordingByIsrc(const char* isrc, ICatalogueResults* results) override {
+        return recordings("recording_by_isrc", results, isrc);
+    }
+    Result BUNGALOW_CALL BrowseReleasesByArtist(const char* artistId, int32_t offset, int32_t limit,
+                                                ICatalogueResults* results) override {
+        return releases("releases_by_artist", results, artistId, offset, limit);
+    }
+    Result BUNGALOW_CALL BrowseRecordingsByRelease(const char* releaseId, int32_t offset, int32_t limit,
+                                                   ICatalogueResults* results) override {
+        return recordings("recordings_by_release", results, releaseId, offset, limit);
+    }
+
 private:
+    /// Calls a catalogue method and hands each tuple of its answer to `add`.
+    /// An exception it raises is what the user is told.
+    template <class Tuple, class Add, class... Args>
+    Result catalogue(const char* method, ICatalogueResults* results, Add add, const char* key, Args... args) {
+        if (!key || !results) return kPointer;
+        return guarded(method, [&] {
+            try {
+                // Converted before any is added: a bad entry fails the call whole.
+                const auto found =
+                    m_object.attr("_host_catalogue")(method, key, args...).template cast<std::vector<Tuple>>();
+                for (const Tuple& entry : found) add(entry);
+                return kOk;
+            } catch (py::error_already_set& e) {
+                results->SetError(text(e.value()).c_str());
+                throw;
+            }
+        });
+    }
+
+    template <class... Args>
+    Result artists(const char* method, ICatalogueResults* results, const char* key, Args... args) {
+        using Tuple = std::tuple<std::string, std::string, std::string>;
+        return catalogue<Tuple>(method, results, [results](const Tuple& t) {
+            const auto& [id, isni, name] = t;
+            results->AddArtist(id.c_str(), isni.c_str(), name.c_str());
+        }, key, args...);
+    }
+
+    template <class... Args>
+    Result releases(const char* method, ICatalogueResults* results, const char* key, Args... args) {
+        using Tuple = std::tuple<std::string, std::string, std::string, std::string, std::string, std::string>;
+        return catalogue<Tuple>(method, results, [results](const Tuple& t) {
+            const auto& [id, upc, title, artist, date, cover] = t;
+            results->AddRelease(id.c_str(), upc.c_str(), title.c_str(), artist.c_str(), date.c_str(),
+                                cover.c_str());
+        }, key, args...);
+    }
+
+    template <class... Args>
+    Result recordings(const char* method, ICatalogueResults* results, const char* key, Args... args) {
+        using Tuple = std::tuple<std::string, std::string, std::string, std::string, int32_t,
+                                 std::vector<std::string>>;
+        return catalogue<Tuple>(method, results, [results](const Tuple& t) {
+            const auto& [id, isrc, title, artist, duration, names] = t;
+            std::vector<const char*> credits;
+            for (const std::string& name : names) credits.push_back(name.c_str());
+            results->AddRecording(id.c_str(), isrc.c_str(), title.c_str(), artist.c_str(), duration,
+                                  credits.data(), static_cast<uint32_t>(credits.size()));
+        }, key, args...);
+    }
+
     Result attribute(const char* name, IString** out) {
         if (!out) return kPointer;
         *out = nullptr;

@@ -26,5 +26,17 @@ service::ServiceManager* serviceManager() {
     return app ? &app->getServiceManager() : nullptr;
 }
 
+service::Executor catalogueExecutor() {
+    return [](std::function<void()> task) {
+        if (auto* app = BungalowApp::current())
+            if (auto* worker = app->getCatalogueWorker()) worker->post(std::move(task));
+    };
+}
+
+service::Executor uiExecutor() {
+    auto* app = BungalowApp::current();
+    return app ? app->getUiExecutor() : service::Executor([](std::function<void()>) {});
+}
+
 } // namespace app
 } // namespace space
