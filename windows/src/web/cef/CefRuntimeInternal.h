@@ -22,6 +22,13 @@ inline constexpr char kSiteBrowserKey[] = "siteBrowser";
 // Renderer -> browser: window.bungalow.navigate(uri). Argument 0 is the URI.
 inline constexpr char kNavigateMessage[] = "bungalow.navigate";
 
+// Browser -> renderer: extra_info key marking the YouTube player's browser.
+// Its page gets window.bungalowPlayer.post(message).
+inline constexpr char kPlayerBrowserKey[] = "playerBrowser";
+
+// Renderer -> browser: window.bungalowPlayer.post(message). Argument 0 is it.
+inline constexpr char kPlayerMessage[] = "bungalow.player";
+
 // Root of all CEF profile data; each app gets a subdirectory.
 std::wstring cacheRoot();
 

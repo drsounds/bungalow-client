@@ -9,6 +9,7 @@
 #include "DownloadManager.h"
 #include "service/AvailabilityResolver.h"
 #include "service/BackgroundWorker.h"
+#include "service/MediaService.h"
 #include "service/PlaybackCoordinator.h"
 #include "service/ResolutionStore.h"
 #include "service/ServiceManager.h"
@@ -23,13 +24,15 @@ namespace space
 {
     class Space;
     class SPWindowElement;
+    namespace app { namespace youtube { class YouTubeMusicService; } }
     namespace ui { class MainWindow; }
 }
 
 // Win32 counterpart of the wxWidgets BungalowApp: owns the database, download
 // manager, services and playback queue, and builds the MainWindow UI. Each
 // queue entry is resolved to a service at play time by the PlaybackCoordinator.
-class BungalowApp : public space::SPApplicationContext
+class BungalowApp : public space::SPApplicationContext,
+                    private space::service::MediaService::PlaybackListener
 {
 protected:
     space::Space* m_space = nullptr;
@@ -58,6 +61,17 @@ protected:
     // Externally loaded plugins (<app>/Apps, ~/Bungalow) and the services they
     // registered. Declared after m_services, so it is destroyed before it.
     std::unique_ptr<space::plugin::PluginManager>        m_plugins;
+
+    // Owned by m_services; null without the embedded browser.
+    space::app::youtube::YouTubeMusicService* m_youtube = nullptr;
+    // The active service, whose events are followed.
+    space::service::MediaService* m_listened = nullptr;
+    void registerYouTube();
+    void followService(space::service::MediaService* service);
+
+    // The service changed by itself, e.g. through a video player's controls.
+    void onStateChanged(space::service::MediaService::PlaybackState state) override;
+    void onError(const std::string& message) override;
 
     bool m_developerMode = false;
 
@@ -111,6 +125,8 @@ public:
     space::service::PlaybackCoordinator* getPlaybackCoordinator() { return m_coordinator.get(); }
     // The service that is playing (or last played), or null.
     space::service::MediaService* getActiveService() const;
+    // The video of the playing track, or null.
+    space::SPMediaView* getMediaView() override;
     // Which services can play a track, for greying out track lists. Empty
     // before initialize() and after shutdown().
     std::weak_ptr<space::service::AvailabilityResolver> getAvailabilityResolver() const { return m_availability; }

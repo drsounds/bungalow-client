@@ -41,6 +41,9 @@ public:
     /// The "musicBrainzContact" setting: the e-mail address or URL sent to
     /// MusicBrainz in the User-Agent, "" (the default) for none.
     static string getMusicBrainzContact();
+    /// The "youTubeApiKey" setting: a YouTube Data API key to search with,
+    /// "" (the default) to read YouTube's public results page instead.
+    static string getYouTubeApiKey();
     void loadSettings();
     void saveSettings();
 
@@ -71,6 +74,7 @@ private:
     SPInputElement*  m_musicFolderInput       = nullptr;
     SPInputElement*  m_federatedHandleInput   = nullptr;
     SPInputElement*  m_musicBrainzContactInput = nullptr;
+    SPInputElement*  m_youTubeApiKeyInput      = nullptr;
     SPButtonElement* m_browseDownloadsBtn     = nullptr;
     SPButtonElement* m_browseMusicBtn         = nullptr;
     SPButtonElement* m_developerModeButton    = nullptr;
