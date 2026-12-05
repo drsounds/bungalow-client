@@ -181,6 +181,48 @@ void Database::initialize() {
         );
     )");
 
+    exec(R"(
+        CREATE TABLE IF NOT EXISTS compositions (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS melodies (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS lyrics (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS works (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS composition_files (
+            entity_id INTEGER NOT NULL REFERENCES compositions(id) ON DELETE CASCADE,
+            file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            PRIMARY KEY (entity_id, file_id));
+        CREATE TABLE IF NOT EXISTS melody_files (
+            entity_id INTEGER NOT NULL REFERENCES melodies(id) ON DELETE CASCADE,
+            file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            PRIMARY KEY (entity_id, file_id));
+        CREATE TABLE IF NOT EXISTS lyrics_files (
+            entity_id INTEGER NOT NULL REFERENCES lyrics(id) ON DELETE CASCADE,
+            file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            PRIMARY KEY (entity_id, file_id));
+        CREATE TABLE IF NOT EXISTS project_files (
+            entity_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            PRIMARY KEY (entity_id, file_id));
+
+        CREATE TABLE IF NOT EXISTS project_compositions (
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            entity_id INTEGER NOT NULL REFERENCES compositions(id) ON DELETE CASCADE,
+            PRIMARY KEY (project_id, entity_id));
+        CREATE TABLE IF NOT EXISTS project_melodies (
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            entity_id INTEGER NOT NULL REFERENCES melodies(id) ON DELETE CASCADE,
+            PRIMARY KEY (project_id, entity_id));
+        CREATE TABLE IF NOT EXISTS project_lyrics (
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            entity_id INTEGER NOT NULL REFERENCES lyrics(id) ON DELETE CASCADE,
+            PRIMARY KEY (project_id, entity_id));
+        CREATE TABLE IF NOT EXISTS project_works (
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            entity_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            PRIMARY KEY (project_id, entity_id));
+    )");
+
     // Audio files — embedded/resolved metadata for a local file
     exec(R"(
         CREATE TABLE IF NOT EXISTS audio_files (

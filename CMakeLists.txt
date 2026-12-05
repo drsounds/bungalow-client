@@ -427,6 +427,15 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME bungalow-music-entity-test COMMAND bungalow-music-entity-test)
 
+        add_executable(bungalow-production-test
+            bungalow/tests/ProductionTest.cpp
+            bungalow/src/Database.cpp
+            bungalow/src/models/SPFileRow.cpp
+            bungalow/src/models/SPProduction.cpp)
+        target_include_directories(bungalow-production-test PRIVATE bungalow/include)
+        target_link_libraries(bungalow-production-test PRIVATE SQLite3::SQLite3)
+        add_test(NAME bungalow-production-test COMMAND bungalow-production-test)
+
         add_executable(bungalow-service-test
             bungalow/tests/ServiceTest.cpp
             bungalow/src/Database.cpp

@@ -13,12 +13,22 @@
 #include <wx/textctrl.h>
 #include <wx/msgdlg.h>
 #include <wx/dirdlg.h>
+#include <wx/filedlg.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
 
 namespace space {
 namespace platform {
+
+std::string showFileDialog(const std::string& title, const std::string& pattern) {
+    wxWindow* parent = wxTheApp ? wxTheApp->GetTopWindow() : nullptr;
+    wxFileDialog dlg(parent, wxString::FromUTF8(title), "", "",
+                     wxString::FromUTF8("Supported files|" + pattern),
+                     wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (dlg.ShowModal() != wxID_OK) return {};
+    return std::string(dlg.GetPath().ToUTF8().data());
+}
 
 int showPopupMenu(const MenuItems& items) {
     wxWindow* win = wxTheApp ? wxTheApp->GetTopWindow() : nullptr;

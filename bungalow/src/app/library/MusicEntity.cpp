@@ -61,6 +61,8 @@ std::string musicColumnTitle(MusicColumn column) {
     case MusicColumn::TrackCount:     return "Tracks";
     case MusicColumn::RecordingCount: return "Recordings";
     case MusicColumn::ReleaseCount:   return "Releases";
+    case MusicColumn::FileCount:      return "Files";
+    case MusicColumn::ProjectCount:   return "Projects";
     case MusicColumn::Isni:           return "ISNI";
     case MusicColumn::Isrc:           return "ISRC";
     case MusicColumn::Upc:            return "UPC";

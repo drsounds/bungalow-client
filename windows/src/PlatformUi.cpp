@@ -296,6 +296,31 @@ bool showFormDialog(const std::string& title, std::vector<FormField>& fields) {
     return true;
 }
 
+std::string showFileDialog(const std::string& title, const std::string& pattern) {
+    wchar_t file[32768] = L"";
+    const std::wstring wideTitle = widen(title);
+    const std::wstring widePattern = widen(pattern);
+    std::wstring filter = L"Supported files";
+    filter.push_back(L'\0');
+    filter += widePattern;
+    filter.push_back(L'\0');
+    filter.push_back(L'\0');
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetActiveWindow();
+    ofn.lpstrFilter = filter.c_str();
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = static_cast<DWORD>(sizeof(file) / sizeof(file[0]));
+    ofn.lpstrTitle = wideTitle.c_str();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    if (!GetOpenFileNameW(&ofn)) {
+        const DWORD error = CommDlgExtendedError();
+        if (error != 0) throw std::runtime_error("File picker failed: " + std::to_string(error));
+        return {};
+    }
+    return narrow(file);
+}
+
 int showChoiceDialog(const std::string& title, const std::string& message,
                      const std::vector<std::string>& choices) {
     if (choices.empty()) return -1;

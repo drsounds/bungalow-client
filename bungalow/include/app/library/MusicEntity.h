@@ -27,6 +27,8 @@ enum class MusicColumn {
     TrackCount,
     RecordingCount,
     ReleaseCount,
+    FileCount,
+    ProjectCount,
     Isni,
     Isrc,
     Upc,

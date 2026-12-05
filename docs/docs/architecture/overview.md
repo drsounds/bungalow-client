@@ -98,6 +98,7 @@ StartFeature       MAIN      Start, Now Playing          bungalow:start, bungalo
 SettingsFeature    LIBRARY   Settings                    bungalow:config
 LibraryConcept     LIBRARY   Library › Tracks, Artists, Releases, Labels, Recordings, All Tracks, Local   bungalow:library, bungalow:library:labels, bungalow:localfiles
                              + LibrarySearchProvider
+MusicConcept       MUSIC     Production › Projects, Compositions, Melodies, Lyrics, Works   bungalow:music:production:…
 DownloadsFeature   LIBRARY   Downloads                   bungalow:downloads
 DatabaseFeature    DATABASE  Table Manager › tables      bungalow:database, bungalow:table:…
 WebConcept         APPS, SITES (bookmarks)               bungalow:site:, app:, curator:, store:

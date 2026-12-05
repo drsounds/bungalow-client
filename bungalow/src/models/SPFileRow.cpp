@@ -20,14 +20,11 @@ bool SPFileRow::save(SPDBConnection& conn) {
         int rc = sqlite3_step(stmt);
         sqlite3_finalize(stmt);
         if (rc == SQLITE_DONE) {
-            // If a row already existed (IGNORE), fetch its id
-            int64_t last = sqlite3_last_insert_rowid(conn.handle());
-            if (last != 0) {
-                id = last;
-            } else {
-                if (auto existing = findByPath(conn, path))
-                    id = existing->id;
-            }
+            // INSERT OR IGNORE does not update last_insert_rowid on a conflict.
+            if (auto existing = findByPath(conn, path))
+                id = existing->id;
+            else
+                return false;
         }
         return rc == SQLITE_DONE;
     } else {

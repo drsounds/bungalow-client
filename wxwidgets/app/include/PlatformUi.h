@@ -47,6 +47,9 @@ bool showConfirmDialog(const std::string& title, const std::string& message);
 // Shows a folder picker. Returns the chosen path, or "" if cancelled.
 std::string showFolderDialog(const std::string& title, const std::string& initialPath);
 
+// Choose an existing file matching a semicolon-separated wildcard pattern.
+std::string showFileDialog(const std::string& title, const std::string& pattern);
+
 // Opens an http(s) URL in the system's default browser. Anything else is
 // refused, so a link can never launch a local file or program.
 void openExternalUrl(const std::string& url);

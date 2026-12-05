@@ -35,6 +35,9 @@ older schemas.
 | `tracks` | a recording's position on a release |
 | `saves` | what the user saved to their library (soft-deleted with `deleted_at`) |
 | `files`, `audio_files`, `track_audio_files` | local files, their audio metadata and cover art, and which track they are |
+| `compositions`, `melodies`, `lyrics`, `works`, `projects` | named music-production entities |
+| `composition_files`, `melody_files`, `lyrics_files`, `project_files` | production entities' links to `files` |
+| `project_compositions`, `project_melodies`, `project_lyrics`, `project_works` | project membership |
 | `playables`, `playable_tracks` | playable URIs and the tracks they play |
 | `downloads` | the download manager's queue and history |
 | `bookmarks` | hierarchical site and app bookmarks (see [Sites and bookmarks](../apps/sites-and-bookmarks.md)) |
@@ -76,6 +79,21 @@ so importing the same file again matches the existing rows instead of
 duplicating them. A file without tags is named from "Artist - Title" in its
 filename. `MusicScanner` first offers such files to MusicBrainz, which can
 identify them online.
+
+## Music production
+
+The **Music > Production** sidebar contains Projects, Compositions, Melodies,
+Lyrics and Works. Use **+** to create a named item; double-click or
+right-click a row to edit it, manage its links or delete it. In **Manage
+Projects** (or a project's **Manage Project Items**), select entries to
+toggle their membership. An item can belong to any number of projects.
+
+**Manage Files** selects existing local files and reuses their `files` rows.
+Compositions and melodies accept `.mid`, lyrics accept `.txt`, and projects
+accept `.flp`, `.lmms` and `.zip`; each may have multiple files. Works do not
+have file attachments. Unlinking or deleting an item never deletes the file or
+other entities. Production files do not appear in the audio-only Local Files
+view unless separately imported as audio.
 
 ## User tables
 
