@@ -15,9 +15,10 @@ namespace app {
 namespace catalogue {
 
 /// Base of the catalogue browsing pages, one view per Kind and shared by
-/// every catalogue: the URI names the MusicCatalogueService. Rows are fetched
-/// on the background executor, the latest navigation winning; a line above
-/// the table says what is shown. The tab bar's "Search..." button searches
+/// every catalogue: the URI names the MusicCatalogueService. A page seen before
+/// is shown at once from the view cache, then fetched anew on the background
+/// executor, the latest navigation winning; a line above the table says what is
+/// shown. What is fetched goes into the view cache and the entity registry. The tab bar's "Search..." button searches
 /// the catalogue.
 class CatalogueView : public views::MusicBrowseView {
 public:
@@ -53,6 +54,7 @@ private:
     service::Executor m_ui;
     CatalogueUri m_uri;
     CatalogueResults m_results;
+    bool m_earlier = false; // m_results come from the view cache
     State m_state = State::Idle;
     std::string m_error;
     // The number of the newest navigation; 0 once the view is gone.

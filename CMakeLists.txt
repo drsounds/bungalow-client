@@ -366,6 +366,7 @@ if(BUILD_TESTING)
 
     add_executable(bungalow-uri-store-test
         space/tests/SPUriStoreTest.cpp
+        space/src/SPBnkStore.cpp
         space/src/SPUriStore.cpp)
     target_include_directories(bungalow-uri-store-test PRIVATE space/include)
     target_link_libraries(bungalow-uri-store-test PRIVATE nlohmann_json::nlohmann_json)
@@ -430,10 +431,14 @@ if(BUILD_TESTING)
         add_executable(bungalow-catalogue-test
             bungalow/tests/CatalogueTest.cpp
             bungalow/src/Database.cpp
+            bungalow/src/app/catalogue/CatalogueCache.cpp
             bungalow/src/app/catalogue/CatalogueEntities.cpp
             bungalow/src/app/catalogue/CatalogueLibrary.cpp
+            bungalow/src/app/catalogue/CatalogueLookup.cpp
             bungalow/src/app/catalogue/CatalogueSearchProvider.cpp
             bungalow/src/app/catalogue/CatalogueUri.cpp
+            bungalow/src/app/catalogue/EntityRegistry.cpp
+            space/src/SPBnkStore.cpp
             bungalow/src/app/library/MusicEntity.cpp
             bungalow/src/app/library/MusicEntityRepository.cpp
             bungalow/src/app/musicbrainz/MusicBrainzService.cpp
@@ -441,7 +446,7 @@ if(BUILD_TESTING)
             bungalow/src/service/HttpClient.cpp
             bungalow/src/service/SessionCipher.cpp
             ${BUNGALOW_MODEL_SOURCES})
-        target_include_directories(bungalow-catalogue-test PRIVATE bungalow/include)
+        target_include_directories(bungalow-catalogue-test PRIVATE bungalow/include space/include)
         target_link_libraries(bungalow-catalogue-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
         if(WIN32)
             target_link_libraries(bungalow-catalogue-test PRIVATE crypt32 winhttp)

@@ -78,6 +78,15 @@ bool SearchResultsDataSource::isRowPlayable(int row) {
     return result && !result->uri.empty();
 }
 
+std::vector<std::string> SearchResultsDataSource::getDragUris(const std::vector<int>& rows) {
+    std::vector<std::string> uris;
+    for (const int row : rows) {
+        const search::SearchResult* result = resultAt(row);
+        if (result && !result->entityUri.empty()) uris.push_back(result->entityUri);
+    }
+    return uris;
+}
+
 // ── SearchView ───────────────────────────────────────────────────────────────
 
 SearchView::SearchView(SPElement* parent, search::SearchManager& searchManager)

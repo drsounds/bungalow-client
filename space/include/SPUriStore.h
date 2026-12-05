@@ -16,7 +16,7 @@ namespace space {
  * Lifecycle of a URI entity in the store.
  *
  *  Empty    nothing known yet
- *  Cached   data hydrated from the on-disk JSON cache, not yet revalidated
+ *  Cached   data hydrated from the on-disk cache, not yet revalidated
  *  Loading  a resolver is fetching; `data` still holds the last known value
  *  Fresh    data fetched during this session
  *  Error    the last fetch failed; `data` still holds the last known value
@@ -59,7 +59,7 @@ struct SPUriAction {
  * Redux-lite global store for URI entities (mostly bungalow: URIs).
  *
  * State is a map of URI -> SPUriEntry, changed only through dispatch() and
- * the pure reduce() function. Entities are persisted as JSON files, so a
+ * the pure reduce() function. Entities are persisted as binary JSON (.bnk), so a
  * view can render the last known data immediately on startup while
  * resolveURI() revalidates it in the background (stale-while-revalidate).
  *
@@ -124,7 +124,7 @@ public:
 	/// Register a resolver for URIs starting with @p prefix; longest prefix wins.
 	void registerResolver(const std::string &prefix, Resolver resolver);
 
-	/// Directory for the JSON cache; empty disables persistence.
+	/// Directory for the .bnk cache; empty disables persistence.
 	void setPersistenceDirectory(const std::string &directory);
 	const std::string &getPersistenceDirectory() const { return m_directory; }
 	void setScheduler(Scheduler scheduler);

@@ -3,6 +3,7 @@
 //
 
 #include "BungalowApp.h"
+#include "app/Caches.h"
 #include "app/musicbrainz/MusicBrainzService.h"
 #include "PlayContext.h"
 #include "SPElement.h"
@@ -165,6 +166,8 @@ bool BungalowApp::OnInit(){
 
     // Global URI entity store: views render the JSON-cached entity at once
     // and update when the resolver delivers fresh data.
+    // What remote views and playlists show before they have asked anew.
+    space::app::openCaches(space::platform::userDataDir() + "/cache");
     auto& uriStore = space::SPUriStore::instance();
     uriStore.setPersistenceDirectory(space::platform::userDataDir() + "/cache/uris");
     uriStore.setScheduler([this](std::function<void()> task) { this->CallAfter(task); });

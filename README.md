@@ -27,6 +27,15 @@ can add more.
   entries when listing an artist's releases or a release's recordings.
 * The global search also lists artists and releases from the catalogues. They
   are fetched in the background and appear when the answers arrive.
+* A page or search seen before, in this session or an earlier one, shows its
+  last results at once and replaces them when the new ones arrive. If the
+  catalogue can't be reached, the earlier results stay.
+* Entries with an ISNI, UPC or ISRC can be dragged into a playlist as their
+  `musik:` URI. What the catalogue told about them is remembered, so the
+  playlist shows their name, artists, date and duration. A `musik:` URI it
+  hasn't seen is looked up in the catalogues.
+* Both caches are binary JSON (BSON) `.bnk` files in `cache/` under the user
+  data directory.
 * Right-click a recording to save it to the library, with its artists, or to
   remove it again. Removing keeps the recording and its track in the library.
 * A recording plays if the library has a file for it, or if an installed music

@@ -28,6 +28,7 @@ public:
     std::string getTextForCell(int column, int row) override;
     std::string getRowUri(int row) override;
     bool isRowPlayable(int row) override;
+    std::vector<std::string> getDragUris(const std::vector<int>& rows) override;
 
 private:
     std::vector<search::SearchResult> m_results;

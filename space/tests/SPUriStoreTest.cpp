@@ -51,7 +51,7 @@ int main() {
 		SPUriEntry entry = store.resolveURI("bungalow:artist:1");
 		check(entry.status == SPUriStatus::Fresh, "sync resolver yields a fresh entry");
 		check(entry.data.value("name", "") == "Kraftwerk", "entry holds resolved data");
-		check(fs::exists(store.cacheFilePath("bungalow:artist:1")), "entry is persisted as JSON");
+		check(fs::exists(store.cacheFilePath("bungalow:artist:1")), "entry is persisted as binary JSON");
 
 		store.resolveURI("bungalow:artist:1");
 		check(fetches == 1, "fresh entries are not refetched within max age");

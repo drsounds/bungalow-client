@@ -16,6 +16,9 @@ struct SearchResult {
     std::string subtitle;
     std::string uri;
     std::string source;
+    /// The portable musik: URI of what the result stands for, which it is
+    /// dragged as; "" when it has none.
+    std::string entityUri;
 };
 
 } // namespace search

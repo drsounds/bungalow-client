@@ -1,10 +1,14 @@
 #include "app/playlist/PlaylistView.h"
 
+#include "app/AppContext.h"
+#include "app/Caches.h"
+#include "app/catalogue/CatalogueEntities.h"
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
 #include "app/playlist/PlaylistItemRow.h"
 #include "playlist/Upsl.h"
 #include "playlist/RootlistManager.h"
+#include "service/ServiceManager.h"
 
 #include "Database.h"
 #include "BungalowApp.h"
@@ -47,13 +51,25 @@ std::map<std::string, std::string> nameRefFields(const std::string& ref) {
     return fields;
 }
 
+// What the registry has under @p key, listed as @p ref, or nullptr.
+std::shared_ptr<const Entity> registered(const std::string& ref, const std::string& key) {
+    if (auto record = entityRegistry().find(key))
+        return std::make_shared<catalogue::RegisteredEntity>(ref, std::move(*record));
+    return nullptr;
+}
+
 // The entity a playlist's stored URI refers to. What the library has becomes
-// that entity; anything else is listed by the name its URI carries.
-std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, const std::string& ref) {
+// that entity, then what the catalogues have told; anything else is listed by
+// the name its URI carries, and its musik: URI added to @p unknown.
+std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, const std::string& ref,
+                                        std::vector<std::string>& unknown) {
     const std::string isrc = isrcOf(ref);
     if (!isrc.empty()) {
         const auto tracks = library.tracksForRecording(isrc);
         if (!tracks.empty()) return tracks.front();
+        const std::string key = catalogue::recordingUri(isrc);
+        if (auto known = registered(ref, key)) return known;
+        unknown.push_back(key);
         return std::make_shared<UnresolvedEntity>(ref, isrc);
     }
     if (ref.rfind("musik:upc:", 0) == 0) {
@@ -71,14 +87,24 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
         if (!field("version").empty()) name += " (" + field("version") + ")";
         return std::make_shared<UnresolvedEntity>(ref, std::move(name), field("artist"));
     }
+    if (auto known = registered(ref, ref)) return known;
+    if (ref.rfind("musik:upc:", 0) == 0 || ref.rfind("musik:isni:", 0) == 0) unknown.push_back(ref);
     return std::make_shared<UnresolvedEntity>(ref, ref);
 }
 
 } // namespace
 
 PlaylistView::PlaylistView(SPElement* parent, Database* db) : MusicBrowseView(parent, db) {
-    addPage("tracks", "Playlist", "", {MusicColumn::Number, MusicColumn::Name, MusicColumn::Artists});
+    addPage("tracks", "Playlist", "", {MusicColumn::Number, MusicColumn::Name, MusicColumn::Artists,
+                                       MusicColumn::Date, MusicColumn::Duration});
     this->tabBar->addToolButton("add", "+");
+    m_lookup = std::make_unique<catalogue::CatalogueLookup>(
+        [] {
+            auto* services = serviceManager();
+            return services ? services->getServices<service::MusicCatalogueService>()
+                            : std::vector<service::MusicCatalogueService*>();
+        },
+        catalogueExecutor(), uiExecutor(), entityRegistry());
 }
 
 void PlaylistView::onToolButton(const std::string& id) {
@@ -113,6 +139,7 @@ void PlaylistView::navigate(const std::string& uri) {
 void PlaylistView::reload() {
     std::string heading = "Playlist not found";
     std::vector<std::shared_ptr<const MusicEntity>> items;
+    std::vector<std::string> unknown;
     if (const auto upsl = playlist::Upsl::parse(m_uri)) {
         // The user's own playlists are in the database; anything else is shared.
         const std::string localName = m_db->getPlaylistName(upsl->playlistId);
@@ -130,14 +157,25 @@ void PlaylistView::reload() {
         const MusicEntityRepository library(*m_db);
         for (size_t i = 0; i < refs.size(); ++i)
             items.push_back(std::make_shared<PlaylistItemRow>(
-                static_cast<int>(i), entityFor(library, refs[i])));
+                static_cast<int>(i), entityFor(library, refs[i], unknown)));
     }
     this->tabBar->getTabs().front()->name = heading;
     m_pages.front()->source->setEntities(items);
     this->tabBar->invalidate();
+    // Rows fill in one by one as the catalogues answer.
+    if (!unknown.empty()) m_lookup->request(unknown, [this] { refresh(); });
 }
 
 void PlaylistView::onActivate(Page& page, int row) {
+    // A catalogue artist or release has nothing to play: it opens its page.
+    if (const auto item = page.source->rowAs<PlaylistItemRow>(row)) {
+        const auto known = std::dynamic_pointer_cast<const catalogue::RegisteredEntity>(item->entity());
+        const std::string uri = known ? known->pageUri() : std::string();
+        if (!uri.empty()) {
+            open(uri);
+            return;
+        }
+    }
     playFrom(page, row);
 }
 
