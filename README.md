@@ -1,6 +1,10 @@
 # Bungalow Client
 
-BungalowClient is a C++ music and media manager app.
+BungalowClient is a C++ music and media manager app intended for creators to locally manage their creativity.
+
+It is based on Concept and Aspects of concepts, for listening and production of music, games etc.
+
+The technical decisions and architecture takes inspiration from the early Spotify clients with an own C++ based desktop app.
 
 It uses an own written GUI framework called **Space** which is a lightweight abstract GUI framework that aims to create an alternate protocol for serving content over the internet
 
