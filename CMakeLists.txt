@@ -462,6 +462,7 @@ if(BUILD_TESTING)
             bungalow/src/app/catalogue/CatalogueUri.cpp
             bungalow/src/app/youtube/YouTubeMusicService.cpp
             bungalow/src/app/youtube/YouTubeSearch.cpp
+            bungalow/src/app/youtube/YouTubeSearchProvider.cpp
             bungalow/src/models/SPSession.cpp
             bungalow/src/service/HttpClient.cpp
             bungalow/src/service/MediaService.cpp

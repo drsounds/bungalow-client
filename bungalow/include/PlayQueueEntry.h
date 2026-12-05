@@ -13,6 +13,7 @@ struct PlayQueueEntry {
     std::string coverArtPath;    // optional cover art (empty for bulk-built queues)
     std::string uri;             // direct playback URI, e.g. the local file (may be empty)
     bool        playable = true; // false → greyed out, skipped by next/prev
+    bool        exact = false;   // uri is the very item picked: play it as it is
     // Identity the PlaybackCoordinator resolves across music services:
     std::string isrc;            // empty when unknown
     int64_t     trackId = 0;     // library track, 0 when not from the library

@@ -147,6 +147,7 @@ public:
     // Plays a library track (bungalow:track:<id>), a recording
     // (musik:isrc:<ISRC>) or a URI a media service accepts.
     void playUri(const std::string& uri) override;
+    void playItem(const std::string& uri, const std::string& title) override;
     bool canPlayUri(const std::string& uri) const override;
 
     void togglePlayPause() override;
