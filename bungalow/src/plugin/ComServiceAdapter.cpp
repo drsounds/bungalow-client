@@ -1,13 +1,17 @@
 #include "plugin/ComServiceAdapter.h"
 
 #include "service/MediaService.h"
+#include "service/MusicCatalogueService.h"
 #include "service/MusicService.h"
 
 #include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <functional>
+#include <mutex>
 #include <optional>
+#include <stdexcept>
+#include <vector>
 
 namespace space {
 namespace plugin {
@@ -130,6 +134,65 @@ private:
     PlaybackSink* m_sink;
 };
 
+// ── Catalogue results handed to the plugin ───────────────────────────────────
+
+class HostCatalogueResults final : public ComObject<ICatalogueResults> {
+public:
+    using Catalogue = service::MusicCatalogueService;
+
+    struct Found {
+        std::vector<Catalogue::Artist>    artists;
+        std::vector<Catalogue::Release>   releases;
+        std::vector<Catalogue::Recording> recordings;
+        std::string                       error;
+    };
+
+    Result BUNGALOW_CALL AddArtist(const char* id, const char* isni, const char* name) override {
+        return add([&](Found& f) { f.artists.push_back({orEmpty(id), orEmpty(isni), orEmpty(name)}); });
+    }
+    Result BUNGALOW_CALL AddRelease(const char* id, const char* upc, const char* title, const char* artist,
+                                    const char* releaseDate, const char* coverArtUri) override {
+        return add([&](Found& f) {
+            f.releases.push_back({orEmpty(id), orEmpty(upc), orEmpty(title), orEmpty(artist),
+                                  orEmpty(releaseDate), orEmpty(coverArtUri)});
+        });
+    }
+    Result BUNGALOW_CALL AddRecording(const char* id, const char* isrc, const char* title, const char* artist,
+                                      int32_t durationMs, const char* const* credits,
+                                      uint32_t creditCount) override {
+        if (!credits && creditCount) return kPointer;
+        return add([&](Found& f) {
+            Catalogue::Recording recording{orEmpty(id), orEmpty(isrc), orEmpty(title), orEmpty(artist),
+                                           durationMs > 0 ? durationMs : 0, {}};
+            for (uint32_t i = 0; i < creditCount; ++i)
+                if (credits[i] && *credits[i]) recording.artists.emplace_back(credits[i]);
+            f.recordings.push_back(std::move(recording));
+        });
+    }
+    Result BUNGALOW_CALL SetError(const char* message) override {
+        return add([&](Found& f) { f.error = orEmpty(message); });
+    }
+
+    /// The call returned: what was added, and no more is taken.
+    Found take() {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_closed = true;
+        return std::move(m_found);
+    }
+
+private:
+    template <class Fn> Result add(Fn fn) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_closed) return kFail;
+        fn(m_found);
+        return kOk;
+    }
+
+    std::mutex m_mutex;
+    Found      m_found;
+    bool       m_closed = false;
+};
+
 // ── The adapters ─────────────────────────────────────────────────────────────
 
 struct Core {
@@ -137,6 +200,7 @@ struct Core {
     ComPtr<IAuthAspect>   auth;
     ComPtr<IMediaService> media;
     ComPtr<IMusicService> music;
+    ComPtr<ICatalogueService> catalogue;
     Executor              ui;
     std::string           id;
     std::string           name;
@@ -253,7 +317,7 @@ private:
     ComPtr<HostPlaybackListener> m_listener;
 };
 
-class ComMusicService final : public ComMediaImpl<service::MusicService> {
+class ComMusicService : public ComMediaImpl<service::MusicService> {
 public:
     using ComMediaImpl<service::MusicService>::ComMediaImpl;
 
@@ -283,6 +347,80 @@ private:
     }
 };
 
+/// A service with no other capability. Its Service base is virtual, so a
+/// catalogue added to it shares it.
+class PlainService : public virtual service::Service {};
+
+/// Adds the catalogue capability to the adapter Impl.
+template <class Impl> class WithCatalogue final : public Impl, public service::MusicCatalogueService {
+public:
+    explicit WithCatalogue(Core core) : Impl(std::move(core)) {}
+
+    std::vector<Artist> searchArtists(const std::string& query) override {
+        return ask([&](ICatalogueService& c, ICatalogueResults* r) { return c.SearchArtists(query.c_str(), r); })
+            .artists;
+    }
+    std::vector<Release> searchReleases(const std::string& query) override {
+        return ask([&](ICatalogueService& c, ICatalogueResults* r) { return c.SearchReleases(query.c_str(), r); })
+            .releases;
+    }
+    std::vector<Recording> searchRecordings(const std::string& query) override {
+        return ask([&](ICatalogueService& c, ICatalogueResults* r) { return c.SearchRecordings(query.c_str(), r); })
+            .recordings;
+    }
+
+    std::optional<Artist> getArtistByIsni(const std::string& isni) override {
+        return first(ask([&](ICatalogueService& c, ICatalogueResults* r) {
+            return c.LookupArtistByIsni(isni.c_str(), r);
+        }).artists);
+    }
+    std::optional<Release> getReleaseByUpc(const std::string& upc) override {
+        return first(ask([&](ICatalogueService& c, ICatalogueResults* r) {
+            return c.LookupReleaseByUpc(upc.c_str(), r);
+        }).releases);
+    }
+    std::optional<Recording> getRecordingByIsrc(const std::string& isrc) override {
+        return first(ask([&](ICatalogueService& c, ICatalogueResults* r) {
+            return c.LookupRecordingByIsrc(isrc.c_str(), r);
+        }).recordings);
+    }
+
+    std::vector<Release> browseReleasesByArtist(const std::string& artistId, int offset, int limit) override {
+        return ask([&](ICatalogueService& c, ICatalogueResults* r) {
+            return c.BrowseReleasesByArtist(artistId.c_str(), offset, limit, r);
+        }).releases;
+    }
+    std::vector<Recording> browseRecordingsByRelease(const std::string& releaseId, int offset,
+                                                     int limit) override {
+        return ask([&](ICatalogueService& c, ICatalogueResults* r) {
+            return c.BrowseRecordingsByRelease(releaseId.c_str(), offset, limit, r);
+        }).recordings;
+    }
+
+private:
+    /// Runs one catalogue call, throwing std::runtime_error when it fails.
+    template <class Call> HostCatalogueResults::Found ask(Call call) {
+        auto sink = make<HostCatalogueResults>();
+        const Result result = call(*this->m.catalogue.get(), sink.get());
+        HostCatalogueResults::Found found = sink->take();
+        if (result == kNotImpl) return {};
+        if (failed(result))
+            throw std::runtime_error(found.error.empty() ? this->m.name + " couldn't be asked" : found.error);
+        return found;
+    }
+
+    template <class Entity> static std::optional<Entity> first(std::vector<Entity> entities) {
+        if (entities.empty()) return std::nullopt;
+        return std::move(entities.front());
+    }
+};
+
+/// Impl, as a catalogue too when the plugin's service is one.
+template <class Impl> std::unique_ptr<service::Service> adapt(Core core) {
+    if (core.catalogue) return std::make_unique<WithCatalogue<Impl>>(std::move(core));
+    return std::make_unique<Impl>(std::move(core));
+}
+
 } // namespace
 
 std::unique_ptr<service::Service> wrapService(ComPtr<IService> svc, Executor ui) {
@@ -295,12 +433,13 @@ std::unique_ptr<service::Service> wrapService(ComPtr<IService> svc, Executor ui)
     core.auth = svc.as<IAuthAspect>();
     core.media = svc.as<IMediaService>();
     core.music = svc.as<IMusicService>();
+    core.catalogue = svc.as<ICatalogueService>();
     core.ui = std::move(ui);
     core.service = std::move(svc);
 
-    if (core.media && core.music) return std::make_unique<ComMusicService>(std::move(core));
-    if (core.media) return std::make_unique<ComMediaImpl<service::MediaService>>(std::move(core));
-    return std::make_unique<ComServiceImpl<service::Service>>(std::move(core));
+    if (core.media && core.music) return adapt<ComMusicService>(std::move(core));
+    if (core.media) return adapt<ComMediaImpl<service::MediaService>>(std::move(core));
+    return adapt<ComServiceImpl<PlainService>>(std::move(core));
 }
 
 } // namespace plugin

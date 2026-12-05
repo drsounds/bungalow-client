@@ -18,7 +18,8 @@ it locally.
 ## Music catalogues
 
 The **Catalogs** section of the sidebar browses online music catalogues.
-[MusicBrainz](https://musicbrainz.org/) is built in.
+[MusicBrainz](https://musicbrainz.org/) is built in, and C++ and Python plugins
+can add more.
 
 * Each catalogue has Artists, Releases and Recordings pages. **Search...** on a
   page searches it; opening an artist lists their releases, and opening a
@@ -35,9 +36,13 @@ The **Catalogs** section of the sidebar browses online music catalogues.
   default. Requests are at least a second apart, and one that a busy server
   turns away is tried twice more.
 
-The pages work with any `MusicCatalogueService` registered in the application
-([`MusicCatalogueService.h`](bungalow/include/service/MusicCatalogueService.h)).
-External C++ and Python plugins can't provide one yet.
+Every installed catalogue gets the same pages and search hits. To write one,
+see [Music catalogues in the plugin docs](docs/docs/architecture/plugins.md#music-catalogues)
+and the samples in
+[`bungalow/examples/plugin/catalogue`](bungalow/examples/plugin/catalogue).
+Built-in ones implement
+[`MusicCatalogueService.h`](bungalow/include/service/MusicCatalogueService.h)
+directly.
 
 HTTP requests use WinHTTP on Windows and need the `curl` command elsewhere.
 

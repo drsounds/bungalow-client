@@ -48,13 +48,15 @@ void collect(service::MusicCatalogueService& source, const std::string& query, R
 } // namespace
 
 struct CatalogueSearchProvider::State {
-    struct Entry {
+    /// One catalogue's answer to one query.
+    struct Answer {
         bool pending = true;
         bool failed = false;
         Clock::time_point finished;
         Results results;
     };
-    std::map<std::string, Entry> cache;
+    /// Query, then catalogue id.
+    std::map<std::string, std::map<std::string, Answer>> cache;
     std::function<void()> changed;
 };
 
@@ -77,47 +79,59 @@ std::vector<search::SearchResult> CatalogueSearchProvider::search(const std::str
     const auto catalogues = m_catalogues();
     if (catalogues.empty()) return {};
 
-    auto found = m_state->cache.find(wanted);
-    const bool stale = found != m_state->cache.end() && !found->second.pending && found->second.failed &&
-                       Clock::now() - found->second.finished >= kRetryAfter;
-    if (found == m_state->cache.end() || stale) {
-        if (m_state->cache.size() >= kCacheSize) m_state->cache.clear();
-        State::Entry entry;
-        for (auto* source : catalogues)
-            entry.results.push_back({search::EntityKind::Other, "Searching " + source->getName() + "...", "",
-                                     pageUri(source->getId(), catalogue::Kind::Artists, wanted),
-                                     source->getName()});
-        m_state->cache[wanted] = std::move(entry);
+    if (m_state->cache.size() >= kCacheSize && !m_state->cache.count(wanted)) m_state->cache.clear();
+    std::vector<service::MusicCatalogueService*> toAsk;
+    {
+        auto& answers = m_state->cache[wanted];
+        for (auto* source : catalogues) {
+            const auto found = answers.find(source->getId());
+            const bool stale = found != answers.end() && !found->second.pending && found->second.failed &&
+                               Clock::now() - found->second.finished >= kRetryAfter;
+            if (found != answers.end() && !stale) continue;
+            State::Answer waiting;
+            waiting.results.push_back({search::EntityKind::Other, "Searching " + source->getName() + "...", "",
+                                       pageUri(source->getId(), catalogue::Kind::Artists, wanted),
+                                       source->getName()});
+            answers[source->getId()] = std::move(waiting);
+            toAsk.push_back(source);
+        }
+    }
 
+    // A task each, so one catalogue's hits show without waiting for the rest.
+    for (auto* source : toAsk) {
         const std::weak_ptr<State> weak = m_state;
         const service::Executor ui = m_ui;
-        m_background([catalogues, wanted, weak, ui] {
-            State::Entry done;
-            done.pending = false;
-            for (auto* source : catalogues) {
-                try {
-                    collect(*source, wanted, done.results);
-                } catch (const std::exception& error) {
-                    // One catalogue failing must not hide the others' hits.
-                    done.failed = true;
-                    done.results.push_back({search::EntityKind::Other, source->getName() + " is unavailable",
-                                            error.what(),
-                                            pageUri(source->getId(), catalogue::Kind::Artists, wanted),
-                                            source->getName()});
-                }
+        m_background([source, wanted, weak, ui] {
+            State::Answer answer;
+            answer.pending = false;
+            const std::string id = source->getId();
+            try {
+                collect(*source, wanted, answer.results);
+            } catch (const std::exception& error) {
+                answer.failed = true;
+                answer.results.push_back({search::EntityKind::Other, source->getName() + " is unavailable",
+                                          error.what(), pageUri(id, catalogue::Kind::Artists, wanted),
+                                          source->getName()});
             }
-            ui([weak, wanted, done]() mutable {
+            ui([weak, wanted, id, answer]() mutable {
                 const auto state = weak.lock();
                 if (!state) return;
-                done.finished = Clock::now();
-                state->cache[wanted] = std::move(done);
+                answer.finished = Clock::now();
+                state->cache[wanted][id] = std::move(answer);
                 if (state->changed) state->changed();
             });
         });
-        // Inline executors have answered by now.
-        found = m_state->cache.find(wanted);
     }
-    return found == m_state->cache.end() ? Results() : found->second.results;
+
+    // Read afresh: inline executors have answered by now.
+    Results results;
+    const auto& answers = m_state->cache[wanted];
+    for (auto* source : catalogues) {
+        const auto found = answers.find(source->getId());
+        if (found != answers.end())
+            results.insert(results.end(), found->second.results.begin(), found->second.results.end());
+    }
+    return results;
 }
 
 } // namespace app

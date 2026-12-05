@@ -17,6 +17,7 @@ namespace plugin {
 ///
 ///     IMediaService + IMusicService  ->  service::MusicService
 ///     IMediaService                  ->  service::MediaService
+///     ICatalogueService              ->  also service::MusicCatalogueService
 ///     IAuthAspect                    ->  the Service's sign-in functions
 ///
 /// Sign-in results and playback events, which the plugin may raise on any

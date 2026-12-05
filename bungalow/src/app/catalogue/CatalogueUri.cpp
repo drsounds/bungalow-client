@@ -31,6 +31,19 @@ int hexValue(char c) {
     return -1;
 }
 
+// A service id keeps its colons, but not what would end it.
+std::string escapeId(const std::string& id) {
+    std::string out;
+    for (char c : id) {
+        if (c == '%') out += "%25";
+        else if (c == '?') out += "%3F";
+        else if (c == '#') out += "%23";
+        else if (c == '+') out += "%2B";
+        else out += c;
+    }
+    return out;
+}
+
 } // namespace
 
 std::string urlEncode(const std::string& text) {
@@ -67,7 +80,7 @@ std::string urlDecode(const std::string& text) {
 }
 
 std::string CatalogueUri::toString() const {
-    std::string uri = kPrefix + serviceId + ":" + kindName(kind);
+    std::string uri = kPrefix + escapeId(serviceId) + ":" + kindName(kind);
     char separator = '?';
     const auto add = [&](const char* name, const std::string& value) {
         if (value.empty()) return;
@@ -95,7 +108,7 @@ std::optional<CatalogueUri> CatalogueUri::parse(const std::string& uri) {
     if (!kind) return std::nullopt;
 
     CatalogueUri result;
-    result.serviceId = path.substr(0, colon);
+    result.serviceId = urlDecode(path.substr(0, colon));
     result.kind = *kind;
     std::size_t start = question == std::string::npos ? uri.size() : question + 1;
     while (start < uri.size()) {

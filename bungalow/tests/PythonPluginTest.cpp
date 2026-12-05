@@ -5,6 +5,7 @@
 #include "plugin/PluginManager.h"
 #include "plugin/PythonHost.h"
 #include "service/BackgroundWorker.h"
+#include "service/MusicCatalogueService.h"
 #include "service/MusicService.h"
 #include "service/ServiceManager.h"
 #include "service/SessionCipher.h"
@@ -230,6 +231,78 @@ void testOtherPlugins(PythonHost& python) {
     fs::remove_all(dir, ec);
 }
 
+void testCataloguePlugin(PythonHost& python) {
+    ServiceManager services;
+    services.startAll();
+    PluginManager plugins(services, inlineExecutor());
+    const fs::path file = fs::path(BUNGALOW_TEST_PYTHON_PLUGIN_DIR) / "catalogue" / "sample_catalogue.py";
+    std::string error;
+    check(python.loadFile(file, plugins, PluginSource::External, &error), "the sample catalogue loads: " + error);
+
+    const auto catalogues = services.getServices<MusicCatalogueService>();
+    check(catalogues.size() == 1 && catalogues[0]->getId() == "pysample.catalogue" &&
+              services.getServices<MediaService>().empty(),
+          "its service is a catalogue, and only that");
+    if (catalogues.size() != 1) return;
+    MusicCatalogueService& catalogue = *catalogues[0];
+
+    // Catalogues are asked from a background thread.
+    std::vector<MusicCatalogueService::Artist> artists;
+    std::vector<MusicCatalogueService::Release> releases;
+    std::vector<MusicCatalogueService::Recording> recordings;
+    std::optional<MusicCatalogueService::Recording> found, missing;
+    std::string offline;
+    bool unsupported = false;
+    std::thread worker([&] {
+        artists = catalogue.searchArtists("python");
+        releases = catalogue.browseReleasesByArtist("a1", 0, 10);
+        recordings = catalogue.browseRecordingsByRelease("r1", 0, 10);
+        found = catalogue.getRecordingByIsrc("PYSAMPLE00001");
+        missing = catalogue.getRecordingByIsrc("NOPE");
+        unsupported = catalogue.searchReleases("python").empty() && !catalogue.getReleaseByUpc("1").has_value();
+        try {
+            catalogue.searchArtists("offline");
+        } catch (const std::runtime_error& e) {
+            offline = e.what();
+        }
+    });
+    worker.join();
+    check(artists.size() == 1 && artists[0].id == "a1" && artists[0].name == "Python Artist" &&
+              artists[0].isni.empty(),
+          "artists are read");
+    check(releases.size() == 1 && releases[0].title == "Python Album" && releases[0].releaseDate == "1991" &&
+              releases[0].artist == "Python Artist",
+          "releases are read");
+    check(recordings.size() == 1 && recordings[0].isrc == "PYSAMPLE00001" && recordings[0].durationMs == 180000 &&
+              recordings[0].artist == "Python Artist, Guest" && recordings[0].artists.size() == 2,
+          "recordings are read, the credit joined from the names");
+    check(found && found->title == "Python Song" && !missing, "lookups find one entry or none");
+    check(unsupported, "methods that aren't overridden find nothing");
+    check(offline == "The Python catalogue is offline", "an exception explains the failure");
+
+    const fs::path dir = fs::temp_directory_path() / "bungalow-python-catalogue-test";
+    fs::create_directories(dir);
+    write(dir / "wrong.py",
+          "import bungalow\n"
+          "class Wrong(bungalow.Service):\n"
+          "    id = 'wrong.catalogue'\n"
+          "    def search_artists(self, query): return [bungalow.Artist('a', 'A'), 'B']\n"
+          "def activate(context):\n"
+          "    context.register_service(Wrong())\n");
+    check(python.loadFile(dir / "wrong.py", plugins, PluginSource::External, &error), "it loads: " + error);
+    auto* wrong = dynamic_cast<MusicCatalogueService*>(services.get("wrong.catalogue"));
+    std::string complaint;
+    try {
+        if (wrong) wrong->searchArtists("a");
+    } catch (const std::runtime_error& e) {
+        complaint = e.what();
+    }
+    check(complaint == "expected a bungalow.Artist", "an answer of the wrong type is an error");
+    plugins.unloadAll();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 } // namespace
 
 int main() {
@@ -244,6 +317,7 @@ int main() {
     check(python != nullptr, "the interpreter starts: " + error);
     if (python) {
         testSamplePlugin(*python);
+        testCataloguePlugin(*python);
         testOtherPlugins(*python);
         python.reset();
     }

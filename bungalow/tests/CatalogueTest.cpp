@@ -215,6 +215,67 @@ void testSearchProvider() {
     check(changes == 2, "answers arriving after the provider is gone are dropped");
 }
 
+/// A second provider, which is never reachable until told otherwise.
+class OtherCatalogue : public service::MusicCatalogueService {
+public:
+    std::string getId() const override { return "other?#"; }
+    std::string getName() const override { return "Other"; }
+    std::vector<Artist> searchArtists(const std::string&) override {
+        ++asked;
+        return {{"o1", "", "Other Artist"}};
+    }
+    std::vector<Release> searchReleases(const std::string&) override { return {}; }
+    std::vector<Recording> searchRecordings(const std::string&) override { return {}; }
+    std::optional<Artist> getArtistByIsni(const std::string&) override { return std::nullopt; }
+    std::optional<Release> getReleaseByUpc(const std::string&) override { return std::nullopt; }
+    std::optional<Recording> getRecordingByIsrc(const std::string&) override { return std::nullopt; }
+    int asked = 0;
+};
+
+void testSeveralProviders() {
+    FakeWeb web;
+    web.response.body = R"({"artists":[{"id":"a1","name":"Bowie"}]})";
+    musicbrainz::MusicBrainzService first("", web.transport(), std::chrono::milliseconds(0));
+    OtherCatalogue second;
+    std::vector<service::MusicCatalogueService*> installed{&first};
+    std::deque<std::function<void()>> background;
+    CatalogueSearchProvider provider(
+        [&installed] { return installed; },
+        [&background](std::function<void()> task) { background.push_back(std::move(task)); },
+        service::inlineExecutor(), nullptr);
+    const auto runOne = [&background] {
+        auto task = std::move(background.front());
+        background.pop_front();
+        task();
+    };
+
+    provider.search("bowie");
+    runOne();
+    installed.push_back(&second);
+    auto results = provider.search("bowie");
+    check(background.size() == 1 && results.size() == 2 && results[0].title == "Bowie" &&
+              results[1].title == "Searching Other...",
+          "a catalogue installed later is the only one asked");
+    runOne();
+    check(provider.search("bowie")[1].title == "Other Artist" && second.asked == 1, "and its hits join");
+
+    provider.search("eno");
+    check(background.size() == 2, "each catalogue is asked on its own");
+    runOne();
+    results = provider.search("eno");
+    check(results.size() == 2 && results[0].title == "Bowie" && results[1].title == "Searching Other...",
+          "one catalogue's hits don't wait for the others");
+    background.clear();
+
+    installed = {&first};
+    check(provider.search("bowie").size() == 1, "a removed catalogue's hits go with it");
+
+    const auto uri = CatalogueUri{second.getId(), Kind::Artists, "x", "", ""}.toString();
+    const auto parsed = CatalogueUri::parse(uri);
+    check(uri.find('#') == std::string::npos && parsed && parsed->serviceId == "other?#" && parsed->query == "x",
+          "any service id fits in a URI");
+}
+
 void testLibrary() {
     namespace fs = std::filesystem;
     const fs::path path = fs::temp_directory_path() / "bungalow-catalogue-test.db";
@@ -274,6 +335,7 @@ int main(int argc, char** argv) {
     testUris();
     testMusicBrainz();
     testSearchProvider();
+    testSeveralProviders();
     testLibrary();
     if (argc > 1 && std::string(argv[1]) == "--live") testLive();
     if (failures) return 1;

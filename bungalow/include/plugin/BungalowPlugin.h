@@ -5,7 +5,8 @@
 // client. They are the COM counterparts of the native classes:
 //
 //     aspect::Aspect      <->  IAspect
-//     service::Service    <->  IService         (+ IMediaService, IMusicService)
+//     service::Service    <->  IService         (+ IMediaService, IMusicService,
+//                                                  ICatalogueService)
 //     service::AuthAspect <->  IAuthAspect
 //     feature::Feature    <->  IFeature
 //     concepts::Concept   <->  IConcept
@@ -21,14 +22,14 @@
 //   * Out parameters that are interfaces are returned AddRef'ed; the caller
 //     Releases them. In parameters are only borrowed: AddRef to keep one.
 //   * Capabilities are found with QueryInterface: an IService that plays
-//     music also answers IID_IMediaService and IID_IMusicService, one with
-//     accounts answers IID_IAuthAspect.
+//     music also answers IID_IMediaService and IID_IMusicService, a music
+//     catalogue IID_ICatalogueService, one with accounts IID_IAuthAspect.
 //   * Strings are UTF-8. `const char*` in parameters are valid for the call
 //     only; strings going out are IString objects.
 //
 // Threading: the host calls IApplication, lifecycle, playback and sign-in
-// methods on its UI thread. IMusicService lookups are called on a background
-// thread and must be thread-safe. A plugin may invoke ILoginCallback and
+// methods on its UI thread. IMusicService lookups and ICatalogueService calls
+// are made on background threads and must be thread-safe. A plugin may invoke ILoginCallback and
 // IPlaybackListener from any thread; the host moves them to its UI thread.
 
 #include <stdint.h>
@@ -85,6 +86,8 @@ inline constexpr Guid IID_ILoginCallback{0xf221ccde, 0xb9ab, 0x46f0, {0xb9, 0xca
 inline constexpr Guid IID_IMediaService{0x59f156fd, 0x78f4, 0x4316, {0xb0, 0xf3, 0x61, 0x65, 0x67, 0x18, 0xe9, 0x14}};
 inline constexpr Guid IID_IPlaybackListener{0x9d4d8922, 0x5057, 0x4df2, {0x9a, 0x0e, 0xf7, 0x32, 0x45, 0x69, 0x2b, 0x89}};
 inline constexpr Guid IID_IMusicService{0x946fa9ce, 0x7ce0, 0x408b, {0x90, 0xbd, 0x2a, 0x95, 0x3d, 0x19, 0x00, 0x82}};
+inline constexpr Guid IID_ICatalogueResults{0x6a0f3c52, 0x1d7b, 0x4e2a, {0x9b, 0x44, 0x5f, 0x1c, 0x8e, 0x27, 0xa3, 0x61}};
+inline constexpr Guid IID_ICatalogueService{0xb83d1e97, 0x4c05, 0x4f6d, {0xa1, 0x2e, 0x73, 0xd9, 0x0b, 0x5a, 0xc8, 0x14}};
 inline constexpr Guid IID_IFeature{0x88ec763d, 0xe71c, 0x47be, {0x95, 0xc6, 0xda, 0xb7, 0x85, 0x16, 0x85, 0x71}};
 inline constexpr Guid IID_IConcept{0x0373e8b4, 0x8582, 0x4490, {0xbc, 0xab, 0x5c, 0x6b, 0x9c, 0xaf, 0x3c, 0x17}};
 inline constexpr Guid IID_IConceptContext{0xc9beb373, 0x6f92, 0x4401, {0xbb, 0x90, 0x14, 0xfb, 0x5f, 0x4c, 0x61, 0x67}};
@@ -202,6 +205,51 @@ struct IMusicService : IUnknown {
     virtual Result BUNGALOW_CALL LookupByTitleArtist(const char* title, const char* artist,
                                                      IString** outUri, IString** outTitle,
                                                      IString** outArtist) = 0;
+};
+
+/// Implemented by the host; a catalogue call puts what it found here, in
+/// order. Valid during that call only. Strings may be null where unknown.
+struct ICatalogueResults : IUnknown {
+    /// `id` is the catalogue's own id, which the browse calls take.
+    virtual Result BUNGALOW_CALL AddArtist(const char* id, const char* isni, const char* name) = 0;
+    /// `artist` is the credited names as displayed; `releaseDate` is ISO 8601,
+    /// possibly partial ("1977").
+    virtual Result BUNGALOW_CALL AddRelease(const char* id, const char* upc, const char* title,
+                                            const char* artist, const char* releaseDate,
+                                            const char* coverArtUri) = 0;
+    /// `credits` names the credited artists one by one (`creditCount` of them,
+    /// possibly none). `durationMs` is 0 when unknown.
+    virtual Result BUNGALOW_CALL AddRecording(const char* id, const char* isrc, const char* title,
+                                              const char* artist, int32_t durationMs,
+                                              const char* const* credits, uint32_t creditCount) = 0;
+    /// Why the call is about to fail, to be shown to the user.
+    virtual Result BUNGALOW_CALL SetError(const char* message) = 0;
+};
+
+/// service::MusicCatalogueService: search and browse a music catalogue. Any
+/// number of services may provide one; each gets its own pages in the client
+/// and its hits in the search view. A service need not play anything.
+///
+/// Every method adds what it finds to `results` and returns kOk, also when
+/// that is nothing. kNotImpl says the catalogue can't do that, which the host
+/// reads as nothing found. Any other failure means the catalogue couldn't be
+/// asked (offline, rate limited, ...): say why with SetError first.
+///
+/// Called on a background thread; calls may block on the network.
+struct ICatalogueService : IUnknown {
+    virtual Result BUNGALOW_CALL SearchArtists(const char* query, ICatalogueResults* results) = 0;
+    virtual Result BUNGALOW_CALL SearchReleases(const char* query, ICatalogueResults* results) = 0;
+    virtual Result BUNGALOW_CALL SearchRecordings(const char* query, ICatalogueResults* results) = 0;
+    /// The lookups add at most one entry.
+    virtual Result BUNGALOW_CALL LookupArtistByIsni(const char* isni, ICatalogueResults* results) = 0;
+    virtual Result BUNGALOW_CALL LookupReleaseByUpc(const char* upc, ICatalogueResults* results) = 0;
+    virtual Result BUNGALOW_CALL LookupRecordingByIsrc(const char* isrc, ICatalogueResults* results) = 0;
+    /// Releases credited to the artist with catalogue id `artistId`.
+    virtual Result BUNGALOW_CALL BrowseReleasesByArtist(const char* artistId, int32_t offset, int32_t limit,
+                                                        ICatalogueResults* results) = 0;
+    /// Recordings on the release with catalogue id `releaseId`.
+    virtual Result BUNGALOW_CALL BrowseRecordingsByRelease(const char* releaseId, int32_t offset, int32_t limit,
+                                                           ICatalogueResults* results) = 0;
 };
 
 // ── feature::Feature and concepts::Concept ───────────────────────────────────

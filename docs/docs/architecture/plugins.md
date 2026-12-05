@@ -6,7 +6,7 @@ sidebar_position: 7
 # Plugins
 
 A plugin is a shared library, or a Python file, that adds **Services** to the client: a streaming
-back-end, a store, anything with a sign-in or playback. It talks to the client
+back-end, a store, a music catalogue, anything with a sign-in or playback. It talks to the client
 only through COM interfaces, so it can be built with any compiler and shipped
 separately from the application.
 
@@ -35,6 +35,7 @@ other Bungalow header) and mirrors the native classes:
 | `service::AuthAspect` | `IAuthAspect`, with `ISession` and `ILoginCallback` |
 | `service::MediaService` | `IMediaService`, with `IPlaybackListener` |
 | `service::MusicService` | `IMusicService` |
+| `service::MusicCatalogueService` | `ICatalogueService`, with `ICatalogueResults` |
 | `feature::Feature` | `IFeature` |
 | `concepts::Concept` | `IConcept`, with `IConceptContext` |
 
@@ -43,7 +44,7 @@ one, every method returns an HRESULT-style `Result`, interface out parameters
 come back AddRef'ed, strings are UTF-8 (`IString` going out), and nothing
 throws across the boundary. Capabilities are discovered with `QueryInterface`:
 a service that plays music answers `IID_IMediaService` and `IID_IMusicService`,
-one with accounts answers `IID_IAuthAspect`.
+a music catalogue `IID_ICatalogueService`, one with accounts `IID_IAuthAspect`.
 
 `PluginSupport.h` is optional and header-only: `ComPtr`, a `ComObject<…>` base
 that supplies reference counting and `QueryInterface`, and string helpers.
@@ -151,12 +152,68 @@ Windows Python itself is `python314.dll` next to the executable, and the
 compiled standard modules (`socket`, `ssl`, `sqlite3`, …) are in
 `<app>/python/DLLs`.
 
+## Music catalogues
+
+Any number of services can be a music catalogue; the built-in MusicBrainz
+service is one. Each gets Artists, Releases and Recordings pages under
+**Catalogs** in the sidebar, and its artists and releases show in the global
+search. A catalogue doesn't have to play anything, and a service can be a
+catalogue and a player at once.
+
+In C++, implement `ICatalogueService` beside `IService`. Each method adds what
+it finds to the `ICatalogueResults` it is given:
+
+```cpp
+class MyCatalogue : public ComObject<IService, ICatalogueService> {
+    Result BUNGALOW_CALL SearchArtists(const char* query, ICatalogueResults* results) override {
+        if (offline()) {
+            results->SetError("Acme is offline");     // shown to the user
+            return kFail;
+        }
+        return results->AddArtist("a1", "", "Artist"); // id, ISNI, name
+    }
+    Result BUNGALOW_CALL SearchReleases(const char*, ICatalogueResults*) override { return kNotImpl; }
+    …
+};
+```
+
+Return `kOk` also when nothing was found, and `kNotImpl` for what the
+catalogue can't do.
+
+In Python, override any of these on a `bungalow.Service`:
+
+| Method | Returns |
+|--------|---------|
+| `search_artists(query)`, `search_releases(query)`, `search_recordings(query)` | a list |
+| `artist_by_isni(isni)`, `release_by_upc(upc)`, `recording_by_isrc(isrc)` | one entry or `None` |
+| `releases_by_artist(artist_id, offset, limit)` | a list of releases |
+| `recordings_by_release(release_id, offset, limit)` | a list of recordings |
+
+The entries are `bungalow.Artist(id, name, isni="")`,
+`bungalow.Release(id, title, artist="", release_date="", upc="", cover_art_uri="")`
+and `bungalow.Recording(id, title, artist="", isrc="", duration_ms=0, artists=())`.
+`id` is the catalogue's own, and is what the two browse methods are given.
+Raise an exception when the catalogue can't be asked; its message is shown to
+the user.
+
+```python
+class Acme(bungalow.Service):
+    id, name = "acme.catalogue", "Acme"
+
+    def search_artists(self, query):
+        return [bungalow.Artist("a1", "Artist")]
+```
+
+Complete ones are in `bungalow/examples/plugin/catalogue/`
+(`SampleCatalogue.cpp` and `sample_catalogue.py`).
+
 ## Threading
 
 - The host calls `IApplication`, lifecycle, sign-in and playback methods on
   its UI thread.
-- `IMusicService` lookups run on the background worker and must be
-  thread-safe.
+- `IMusicService` lookups and `ICatalogueService` calls (the catalogue methods
+  in Python) run on background threads, may block, and must be thread-safe.
+  All catalogues are asked from one thread, so a slow one delays the others.
 - A plugin may call `ILoginCallback` and `IPlaybackListener` from any thread.
   The host moves them to the UI thread, and drops playback events that arrive
   after the service was removed.
@@ -166,7 +223,8 @@ compiled standard modules (`socket`, `ssl`, `sqlite3`, …) are in
 `PluginManager` loads each library, asks it for its `IApplication` and calls
 `OnActivate` with a recording context. Every `IService` registered there is
 wrapped by `wrapService()` (`ComServiceAdapter.h`) into a native `Service`,
-`MediaService` or `MusicService` and added to the `ServiceManager`, so the
+`MediaService` or `MusicService` (also a `MusicCatalogueService` when it is
+one) and added to the `ServiceManager`, so the
 `PlaybackCoordinator` and the accounts view at `bungalow:accounts` treat it
 like a built-in one. A plugin cannot take the id of a service that already
 exists.

@@ -35,7 +35,8 @@ public:
                 return node;
             };
             navigation::SidebarNode item(source->getName(), uri(catalogue::Kind::Artists));
-            item.setIconPath("icons/WebPage.svg").setExpanded(true);
+            const std::string icon = source->getIconPath();
+            item.setIconPath(icon.empty() ? "icons/WebPage.svg" : icon).setExpanded(true);
             item.addChild(page("Artists", catalogue::Kind::Artists));
             item.addChild(page("Releases", catalogue::Kind::Releases));
             item.addChild(page("Recordings", catalogue::Kind::Recordings));
