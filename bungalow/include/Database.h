@@ -17,7 +17,8 @@
  *  artists         – ISNI (PK), name
  *  recording_artists – junction: recording_id → recordings, artist_id → artists,
  *                      is_primary, number
- *  labels          – id (PK autoincrement), name
+ *  labels          – id (PK autoincrement), name; the record label of a
+ *                    release (releases.label_id), shown on tracks through it
  *  releases        – upc (PK), name, release_date, label_id → labels, cover_art
  *  tracks          – id (PK autoincrement), recording_id → recordings,
  *                    release_id → releases (nullable), number (position)
@@ -103,6 +104,8 @@ public:
         std::string upc;
         std::string name;
         std::string releaseDate;
+        int64_t     labelId = 0;  // 0 = no label
+        std::string labelName;    // resolved from labels, "" without one
     };
 
     struct ArtistRelationship {
@@ -110,6 +113,11 @@ public:
         std::string artistName;
         bool        isPrimary = false;
         int         number    = 0;
+    };
+
+    struct LabelRecord {
+        int64_t     id   = 0;
+        std::string name;
     };
 
     struct TrackDetails {
@@ -140,6 +148,13 @@ public:
         int           trackCount = 0;
     };
 
+    /** Label plus how many releases and tracks carry it (for browse lists). */
+    struct LabelSummary {
+        LabelRecord label;
+        int         releaseCount = 0;
+        int         trackCount   = 0;
+    };
+
     /**
      * One track joined to its recording, release and recording artists —
      * the display row for every track list (all tracks, a release, an artist).
@@ -154,6 +169,8 @@ public:
         std::string artists;
         std::string upc;
         std::string releaseName;
+        int64_t     labelId = 0;   // the release's label, 0 without one
+        std::string labelName;     // the release's label name, "" without one
         std::string playUri;
         bool        saved = false;
     };
@@ -200,7 +217,6 @@ public:
 
     /** Returns the id of a bookmark, or -1 if not found. */
     int getBookmarkId(const std::string& uri);
-
     /** Top-level bookmarks whose URI starts with uriPrefix, ordered by created_at. */
     std::vector<Bookmark> getTopLevelBookmarks(const std::string& uriPrefix);
 
@@ -254,15 +270,29 @@ public:
     ArtistRecord                 getArtist(const std::string& isni);
     /** Returns all recordings ordered by name. */
     std::vector<RecordingRecord> getAllRecordings();
-    /** Returns all releases ordered by name. */
+    /** Returns all releases ordered by name; each record carries its label's name. */
     std::vector<ReleaseRecord>   getAllReleases();
+    /** Returns all labels ordered by name. */
+    std::vector<LabelRecord>     getAllLabels();
 
     /** Insert or update an artist row. */
     void upsertArtist(const std::string& isni, const std::string& name);
     /** Insert or update a recording row. */
     void upsertRecording(const std::string& isrc, const std::string& name, const std::string& version);
-    /** Insert or update a release row. */
-    void upsertRelease(const std::string& upc, const std::string& name, const std::string& releaseDate);
+    /** Insert or update a release row. labelId 0 = no label. */
+    void upsertRelease(const std::string& upc, const std::string& name,
+                       const std::string& releaseDate, int64_t labelId = 0);
+
+    /**
+     * Insert or find a label by name (case-insensitive: an existing label
+     * differing only in case is reused). Returns the label id, 0 on failure.
+     * With @p renameId, renames that label when no other label has @p name;
+     * when the name is taken, returns the existing label's id (the edit
+     * merges into it).
+     */
+    int64_t upsertLabel(const std::string& name, int64_t renameId = 0);
+    /** The label with @p id, or id 0 with an empty name if not found. */
+    LabelRecord getLabel(int64_t id);
 
     /**
      * Insert or find a track for the given recording / release combination.
@@ -301,6 +331,7 @@ public:
     std::vector<ArtistSummary>    getArtistSummaries();
     std::vector<RecordingSummary> getRecordingSummaries();
     std::vector<ReleaseSummary>   getReleaseSummaries();
+    std::vector<LabelSummary>     getLabelSummaries();
 
     /** Credited artists, ordered by credit number. */
     std::vector<ArtistRelationship> getRecordingArtists(const std::string& isrc);
@@ -314,10 +345,14 @@ public:
     std::vector<TrackRow> getTracksForArtist(const std::string& isni);
     /** Tracks of one recording (one per release it appears on). */
     std::vector<TrackRow> getTracksForRecording(const std::string& isrc);
+    /** Tracks whose release carries the label @p labelId, ordered by release then position. */
+    std::vector<TrackRow> getTracksForLabel(int64_t labelId);
     /** Tracks whose recording is named @p title (any case). */
     std::vector<TrackRow> getTracksByTitle(const std::string& title);
     /** Releases the artist is credited on, or that contain their recordings. */
     std::vector<ReleaseSummary> getReleasesForArtist(const std::string& isni);
+    /** Releases the label @p labelId carries, ordered by date then name. */
+    std::vector<ReleaseSummary> getReleasesForLabel(int64_t labelId);
 
     /** Set a track's position on its release (0 = unnumbered). */
     void setTrackNumber(int64_t trackId, int number);
@@ -333,6 +368,8 @@ public:
     void deleteRecording(const std::string& isrc);
     void deleteRelease(const std::string& upc);
     void deleteTrack(int64_t trackId);
+    /** Deletes a label; its releases keep existing, detached from it. */
+    void deleteLabel(int64_t labelId);
 
     /**
      * A copy of the library's tables, taken before a delete so that the delete

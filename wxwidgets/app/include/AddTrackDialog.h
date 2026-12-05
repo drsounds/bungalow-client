@@ -36,6 +36,7 @@ private:
     std::vector<Database::ArtistRecord>    m_allArtists;
     std::vector<Database::RecordingRecord> m_allRecordings;
     std::vector<Database::ReleaseRecord>   m_allReleases;
+    std::vector<Database::LabelRecord>     m_allLabels;
 
     // ── Recording section ─────────────────────────────────────────────────────
     wxComboBox* m_isrcCombo   = nullptr;
@@ -46,6 +47,7 @@ private:
     wxComboBox* m_upcCombo    = nullptr;
     wxTextCtrl* m_relName     = nullptr;
     wxTextCtrl* m_relDate     = nullptr;
+    wxComboBox* m_relLabel    = nullptr;
 
     // ── Dynamic artist rows ───────────────────────────────────────────────────
     struct ArtistRow {

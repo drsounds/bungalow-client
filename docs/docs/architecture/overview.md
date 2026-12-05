@@ -96,7 +96,7 @@ rule the Java client's boot sequence follows.
 ```
 StartFeature       MAIN      Start, Now Playing          bungalow:start, bungalow:player
 SettingsFeature    LIBRARY   Settings                    bungalow:config
-LibraryConcept     LIBRARY   Library › Tracks, Local     bungalow:library, bungalow:localfiles
+LibraryConcept     LIBRARY   Library › Tracks, Artists, Releases, Labels, Recordings, All Tracks, Local   bungalow:library, bungalow:library:labels, bungalow:localfiles
                              + LibrarySearchProvider
 DownloadsFeature   LIBRARY   Downloads                   bungalow:downloads
 DatabaseFeature    DATABASE  Table Manager › tables      bungalow:database, bungalow:table:…

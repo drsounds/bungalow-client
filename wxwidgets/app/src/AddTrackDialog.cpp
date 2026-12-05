@@ -29,6 +29,12 @@ AddTrackDialog::AddTrackDialog(wxWindow* parent, sqlite3* db, int trackId)
 
 // ── Data loading ──────────────────────────────────────────────────────────────
 
+// Text column as std::string ("" for NULL).
+static std::string colText(sqlite3_stmt* s, int col) {
+    const unsigned char* t = sqlite3_column_text(s, col);
+    return t ? reinterpret_cast<const char*>(t) : "";
+}
+
 void AddTrackDialog::loadData()
 {
     if (!m_db) return;
@@ -65,14 +71,30 @@ void AddTrackDialog::loadData()
     // getAllReleases
     {
         sqlite3_stmt* s = nullptr;
-        if (sqlite3_prepare_v2(m_db,
-            "SELECT upc, name, COALESCE(release_date,'') FROM releases ORDER BY name;",
-            -1, &s, nullptr) == SQLITE_OK) {
+        if (sqlite3_prepare_v2(m_db, R"(
+            SELECT upc, name, COALESCE(release_date,''),
+                   COALESCE(label_id, 0), COALESCE((SELECT name FROM labels WHERE id = r.label_id), '')
+            FROM releases r ORDER BY name;
+        )", -1, &s, nullptr) == SQLITE_OK) {
             while (sqlite3_step(s) == SQLITE_ROW) {
-                const char* upc  = reinterpret_cast<const char*>(sqlite3_column_text(s, 0));
+                const char* upc   = reinterpret_cast<const char*>(sqlite3_column_text(s, 0));
+                const char* name  = reinterpret_cast<const char*>(sqlite3_column_text(s, 1));
+                const char* date  = reinterpret_cast<const char*>(sqlite3_column_text(s, 2));
+                m_allReleases.push_back({ upc?upc:"", name?name:"", date?date:"",
+                                          sqlite3_column_int64(s, 3),
+                                          colText(s, 4) });
+            }
+            sqlite3_finalize(s);
+        }
+    }
+    // getAllLabels
+    {
+        sqlite3_stmt* s = nullptr;
+        if (sqlite3_prepare_v2(m_db, "SELECT id, name FROM labels ORDER BY name COLLATE NOCASE;",
+                               -1, &s, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(s) == SQLITE_ROW) {
                 const char* name = reinterpret_cast<const char*>(sqlite3_column_text(s, 1));
-                const char* date = reinterpret_cast<const char*>(sqlite3_column_text(s, 2));
-                m_allReleases.push_back({ upc?upc:"", name?name:"", date?date:"" });
+                m_allLabels.push_back({ sqlite3_column_int64(s, 0), name ? name : "" });
             }
             sqlite3_finalize(s);
         }
@@ -86,6 +108,15 @@ wxArrayString AddTrackDialog::artistChoices() const
     wxArrayString choices;
     for (const auto& a : m_allArtists)
         choices.Add(wxString::FromUTF8(a.isni + "  —  " + a.name));
+    return choices;
+}
+
+// Existing label names for the label combo.
+static wxArrayString labelChoices(const std::vector<Database::LabelRecord>& labels)
+{
+    wxArrayString choices;
+    for (const auto& l : labels)
+        choices.Add(wxString::FromUTF8(l.name));
     return choices;
 }
 
@@ -161,7 +192,13 @@ void AddTrackDialog::buildUI()
         row->Add(new wxStaticText(this, wxID_ANY, "Date:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
         m_relDate = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxSize(100, -1));
         m_relDate->SetHint("YYYY-MM-DD");
-        row->Add(m_relDate, 0, wxEXPAND);
+        row->Add(m_relDate, 0, wxEXPAND | wxRIGHT, 10);
+
+        row->Add(new wxStaticText(this, wxID_ANY, "Label:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+        m_relLabel = new wxComboBox(this, wxID_ANY, "", wxDefaultPosition, wxSize(120, -1),
+                                    labelChoices(m_allLabels), wxCB_DROPDOWN);
+        m_relLabel->SetHint("Record label");
+        row->Add(m_relLabel, 0, wxEXPAND);
         relBox->Add(row, 0, wxEXPAND | wxALL, 4);
     }
     {
@@ -220,14 +257,15 @@ void AddTrackDialog::populateForEdit()
     // Query details directly using sqlite3 (Database::getTrackDetails needs a
     // Database object opened by path — we replicate the query inline instead).
     std::string recIsrc, recName, recVer;
-    std::string relUpc, relName, relDate;
+    std::string relUpc, relName, relDate, relLabel;
 
     {
         sqlite3_stmt* s = nullptr;
         if (sqlite3_prepare_v2(m_db, R"(
             SELECT rec.isrc, rec.name, COALESCE(rec.version,''),
                    COALESCE(rel.upc,''), COALESCE(rel.name,''),
-                   COALESCE(rel.release_date,'')
+                   COALESCE(rel.release_date,''),
+                   COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), '')
             FROM tracks t
             JOIN recordings rec ON rec.isrc = t.recording_id
             LEFT JOIN releases rel ON rel.upc = t.release_id
@@ -241,6 +279,7 @@ void AddTrackDialog::populateForEdit()
                 };
                 recIsrc = col(0); recName = col(1); recVer  = col(2);
                 relUpc  = col(3); relName = col(4); relDate = col(5);
+                relLabel = col(6);
             }
             sqlite3_finalize(s);
         }
@@ -252,6 +291,7 @@ void AddTrackDialog::populateForEdit()
     m_upcCombo->SetValue(wxString::FromUTF8(relUpc));
     m_relName->SetValue(wxString::FromUTF8(relName));
     m_relDate->SetValue(wxString::FromUTF8(relDate));
+    m_relLabel->SetValue(wxString::FromUTF8(relLabel));
 
     // Recording artists
     {
@@ -414,6 +454,7 @@ void AddTrackDialog::onUpcSelected(wxCommandEvent& e)
         m_upcCombo->SetValue(wxString::FromUTF8(rel.upc));
         m_relName->SetValue(wxString::FromUTF8(rel.name));
         m_relDate->SetValue(wxString::FromUTF8(rel.releaseDate));
+        m_relLabel->SetValue(wxString::FromUTF8(rel.labelName));
     }
 }
 
@@ -514,7 +555,7 @@ bool AddTrackDialog::save()
     std::string upc     = m_upcCombo->GetValue().Trim().ToUTF8().data();
     std::string relName = m_relName->GetValue().Trim().ToUTF8().data();
     std::string relDate = m_relDate->GetValue().Trim().ToUTF8().data();
-
+    std::string relLabel = m_relLabel->GetValue().Trim().ToUTF8().data();
     auto recArtists = collectArtists(m_recArtistRows);
     auto relArtists = collectArtists(m_relArtistRows);
 
@@ -578,16 +619,43 @@ bool AddTrackDialog::save()
 
     // Upsert release (if provided)
     if (!upc.empty()) {
+        // Find or create the label first, so the release can reference it.
+        // An empty label field clears the release's label, as in the
+        // release edit form.
+        int64_t labelId = 0;
+        if (!relLabel.empty()) {
+            sqlite3_stmt* s = nullptr;
+            if (sqlite3_prepare_v2(m_db,
+                "SELECT id FROM labels WHERE name = ?1 COLLATE NOCASE LIMIT 1;",
+                -1, &s, nullptr) == SQLITE_OK) {
+                sqlite3_bind_text(s, 1, relLabel.c_str(), -1, SQLITE_TRANSIENT);
+                if (sqlite3_step(s) == SQLITE_ROW)
+                    labelId = sqlite3_column_int64(s, 0);
+                sqlite3_finalize(s);
+            }
+            if (labelId == 0) {
+                sqlite3_stmt* ins = nullptr;
+                if (sqlite3_prepare_v2(m_db, "INSERT INTO labels (name) VALUES (?);",
+                                       -1, &ins, nullptr) == SQLITE_OK) {
+                    sqlite3_bind_text(ins, 1, relLabel.c_str(), -1, SQLITE_TRANSIENT);
+                    sqlite3_step(ins);
+                    sqlite3_finalize(ins);
+                    labelId = sqlite3_last_insert_rowid(m_db);
+                }
+            }
+        }
         sqlite3_stmt* s = nullptr;
         if (sqlite3_prepare_v2(m_db,
-            "INSERT INTO releases (upc, name, release_date) VALUES (?, ?, ?)"
+            "INSERT INTO releases (upc, name, release_date, label_id) VALUES (?, ?, ?, ?)"
             "  ON CONFLICT(upc) DO UPDATE SET name = excluded.name,"
-            "    release_date = excluded.release_date;",
+            "    release_date = excluded.release_date, label_id = excluded.label_id;",
             -1, &s, nullptr) == SQLITE_OK) {
             sqlite3_bind_text(s, 1, upc.c_str(),     -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(s, 2, relName.c_str(), -1, SQLITE_TRANSIENT);
             if (relDate.empty()) sqlite3_bind_null(s, 3);
             else sqlite3_bind_text(s, 3, relDate.c_str(), -1, SQLITE_TRANSIENT);
+            if (labelId != 0) sqlite3_bind_int64(s, 4, labelId);
+            else sqlite3_bind_null(s, 4);
             sqlite3_step(s);
             sqlite3_finalize(s);
         }

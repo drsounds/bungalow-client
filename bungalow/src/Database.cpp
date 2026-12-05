@@ -803,11 +803,28 @@ std::vector<Database::ReleaseRecord> Database::getAllReleases()
 {
     std::vector<ReleaseRecord> out;
     sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db,
-        "SELECT upc, name, COALESCE(release_date,'') FROM releases ORDER BY name;",
-        -1, &stmt, nullptr) != SQLITE_OK) return out;
+    if (sqlite3_prepare_v2(m_db, R"(
+        SELECT upc, name, COALESCE(release_date,''),
+               COALESCE((SELECT label_id FROM releases WHERE upc = r.upc), 0),
+               COALESCE((SELECT l.name FROM labels l WHERE l.id = r.label_id), '')
+        FROM releases r ORDER BY name;
+    )", -1, &stmt, nullptr) != SQLITE_OK) return out;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        out.push_back({ colText(stmt, 0), colText(stmt, 1), colText(stmt, 2),
+                        sqlite3_column_int64(stmt, 3), colText(stmt, 4) });
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+std::vector<Database::LabelRecord> Database::getAllLabels()
+{
+    std::vector<LabelRecord> out;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT id, name FROM labels ORDER BY name COLLATE NOCASE;",
+                           -1, &stmt, nullptr) != SQLITE_OK) return out;
     while (sqlite3_step(stmt) == SQLITE_ROW)
-        out.push_back({ colText(stmt, 0), colText(stmt, 1), colText(stmt, 2) });
+        out.push_back({ sqlite3_column_int64(stmt, 0), colText(stmt, 1) });
     sqlite3_finalize(stmt);
     return out;
 }
@@ -841,19 +858,72 @@ void Database::upsertRecording(const std::string& isrc, const std::string& name,
 }
 
 void Database::upsertRelease(const std::string& upc, const std::string& name,
-                              const std::string& releaseDate)
+                              const std::string& releaseDate, int64_t labelId)
 {
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(m_db,
-        "INSERT INTO releases (upc, name, release_date) VALUES (?, ?, ?)"
+        "INSERT INTO releases (upc, name, release_date, label_id) VALUES (?, ?, ?, ?)"
         "  ON CONFLICT(upc) DO UPDATE SET name = excluded.name,"
-        "    release_date = excluded.release_date;",
+        "    release_date = excluded.release_date, label_id = excluded.label_id;",
         -1, &stmt, nullptr) != SQLITE_OK) return;
     sqlite3_bind_text(stmt, 1, upc.c_str(),  -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, name.c_str(), -1, SQLITE_TRANSIENT);
     bindOptText(stmt, 3, releaseDate);
+    if (labelId != 0)
+        sqlite3_bind_int64(stmt, 4, labelId);
+    else
+        sqlite3_bind_null(stmt, 4);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+}
+
+int64_t Database::upsertLabel(const std::string& name, int64_t renameId)
+{
+    if (name.empty()) return 0;
+    // Reuse an existing label that differs only in case (an edit merging into
+    // it, or a duplicate name resolving to the same label).
+    {
+        sqlite3_stmt* sel = nullptr;
+        if (sqlite3_prepare_v2(m_db, "SELECT id FROM labels WHERE name = ?1 COLLATE NOCASE LIMIT 1;",
+                                -1, &sel, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(sel, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+            int64_t existing = sqlite3_step(sel) == SQLITE_ROW ? sqlite3_column_int64(sel, 0) : 0;
+            sqlite3_finalize(sel);
+            if (existing != 0) return existing;
+        }
+    }
+    // Renaming: update the row in place so releases keep pointing at it.
+    if (renameId != 0 && getLabel(renameId).id != 0) {
+        sqlite3_stmt* upd = nullptr;
+        if (sqlite3_prepare_v2(m_db, "UPDATE labels SET name = ? WHERE id = ?;",
+                                -1, &upd, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(upd, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(upd, 2, renameId);
+            sqlite3_step(upd);
+            sqlite3_finalize(upd);
+        }
+        return renameId;
+    }
+    sqlite3_stmt* ins = nullptr;
+    if (sqlite3_prepare_v2(m_db, "INSERT INTO labels (name) VALUES (?);",
+                           -1, &ins, nullptr) != SQLITE_OK) return 0;
+    sqlite3_bind_text(ins, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(ins);
+    sqlite3_finalize(ins);
+    return sqlite3_last_insert_rowid(m_db);
+}
+
+Database::LabelRecord Database::getLabel(int64_t id)
+{
+    LabelRecord out;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT id, name FROM labels WHERE id = ?;",
+                           -1, &stmt, nullptr) != SQLITE_OK) return out;
+    sqlite3_bind_int64(stmt, 1, id);
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        out = { sqlite3_column_int64(stmt, 0), colText(stmt, 1) };
+    sqlite3_finalize(stmt);
+    return out;
 }
 
 int64_t Database::upsertTrack(const std::string& recordingIsrc, const std::string& releaseUpc)
@@ -1004,7 +1074,8 @@ Database::TrackDetails Database::getTrackDetails(int trackId)
         if (sqlite3_prepare_v2(m_db, R"(
             SELECT rec.isrc, rec.name, COALESCE(rec.version,''),
                    COALESCE(rel.upc,''), COALESCE(rel.name,''),
-                   COALESCE(rel.release_date,'')
+                   COALESCE(rel.release_date,''), COALESCE(rel.label_id, 0),
+                   COALESCE((SELECT name FROM labels WHERE id = rel.label_id), '')
             FROM tracks t
             JOIN recordings rec ON rec.isrc = t.recording_id
             LEFT JOIN releases rel ON rel.upc = t.release_id
@@ -1013,7 +1084,8 @@ Database::TrackDetails Database::getTrackDetails(int trackId)
             sqlite3_bind_int(s, 1, trackId);
             if (sqlite3_step(s) == SQLITE_ROW) {
                 out.recording = { colText(s,0), colText(s,1), colText(s,2) };
-                out.release   = { colText(s,3), colText(s,4), colText(s,5) };
+                out.release   = { colText(s,3), colText(s,4), colText(s,5),
+                                  sqlite3_column_int64(s, 6), colText(s,7) };
             }
             sqlite3_finalize(s);
         }
@@ -1081,6 +1153,8 @@ static const char* kTrackRowSelect = R"(
     SELECT t.id, COALESCE(t.number, 0),
            rec.isrc, rec.name, COALESCE(rec.version, ''),
            COALESCE(rel.upc, ''), COALESCE(rel.name, ''),
+           COALESCE(rel.label_id, 0),
+           COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), ''),
            COALESCE((SELECT p.uri FROM playable_tracks pt
                      JOIN playables p ON p.id = pt.playable_id
                      WHERE pt.track_id = t.id LIMIT 1), ''),
@@ -1112,12 +1186,26 @@ queryTrackRows(sqlite3* db, const std::string& tail, const std::string& key = ""
         r.version     = colText(s, 4);
         r.upc         = colText(s, 5);
         r.releaseName = colText(s, 6);
-        r.playUri     = colText(s, 7);
-        r.saved       = sqlite3_column_int(s, 8) != 0;
+        r.labelId     = sqlite3_column_int64(s, 7);
+        r.labelName   = colText(s, 8);
+        r.playUri     = colText(s, 9);
+        r.saved       = sqlite3_column_int(s, 10) != 0;
         auto it = names.find(r.isrc);
         if (it != names.end()) r.artists = it->second;
         out.push_back(std::move(r));
     }
+    sqlite3_finalize(s);
+    return out;
+}
+
+// Label name per id, so releases and tracks can carry it.
+static std::unordered_map<int64_t, std::string> labelNamesById(sqlite3* db)
+{
+    std::unordered_map<int64_t, std::string> out;
+    sqlite3_stmt* s = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT id, name FROM labels;", -1, &s, nullptr) != SQLITE_OK) return out;
+    while (sqlite3_step(s) == SQLITE_ROW)
+        out[sqlite3_column_int64(s, 0)] = colText(s, 1);
     sqlite3_finalize(s);
     return out;
 }
@@ -1148,6 +1236,31 @@ queryReleaseSummaries(sqlite3* db, const std::string& tail, const std::string& k
     return out;
 }
 
+// Label plus how many releases and tracks carry it.
+static std::vector<Database::LabelSummary> queryLabelSummaries(sqlite3* db)
+{
+    std::vector<Database::LabelSummary> out;
+    sqlite3_stmt* s = nullptr;
+    if (sqlite3_prepare_v2(db, R"(
+        SELECT l.id, l.name,
+               (SELECT COUNT(*) FROM releases rel WHERE rel.label_id = l.id),
+               (SELECT COUNT(*) FROM tracks t
+                JOIN releases rel2 ON rel2.upc = t.release_id
+                WHERE rel2.label_id = l.id)
+        FROM labels l
+        ORDER BY l.name COLLATE NOCASE;
+    )", -1, &s, nullptr) != SQLITE_OK) return out;
+    while (sqlite3_step(s) == SQLITE_ROW) {
+        Database::LabelSummary r;
+        r.label        = { sqlite3_column_int64(s, 0), colText(s, 1) };
+        r.releaseCount = sqlite3_column_int(s, 2);
+        r.trackCount   = sqlite3_column_int(s, 3);
+        out.push_back(std::move(r));
+    }
+    sqlite3_finalize(s);
+    return out;
+}
+
 std::string Database::generateLocalId()
 {
     return "local:" + generateUUID4();
@@ -1171,12 +1284,15 @@ Database::ReleaseRecord Database::getRelease(const std::string& upc)
 {
     ReleaseRecord out;
     sqlite3_stmt* s = nullptr;
-    if (sqlite3_prepare_v2(m_db,
-        "SELECT upc, name, COALESCE(release_date,'') FROM releases WHERE upc = ?;",
-        -1, &s, nullptr) != SQLITE_OK) return out;
+    if (sqlite3_prepare_v2(m_db, R"(
+        SELECT upc, name, COALESCE(release_date,''),
+               COALESCE(label_id, 0), COALESCE((SELECT name FROM labels WHERE id = rel.label_id), '')
+        FROM releases rel WHERE upc = ?;
+    )", -1, &s, nullptr) != SQLITE_OK) return out;
     sqlite3_bind_text(s, 1, upc.c_str(), -1, SQLITE_TRANSIENT);
     if (sqlite3_step(s) == SQLITE_ROW)
-        out = { colText(s, 0), colText(s, 1), colText(s, 2) };
+        out = { colText(s, 0), colText(s, 1), colText(s, 2),
+                sqlite3_column_int64(s, 3), colText(s, 4) };
     sqlite3_finalize(s);
     return out;
 }
@@ -1225,6 +1341,11 @@ std::vector<Database::RecordingSummary> Database::getRecordingSummaries()
 std::vector<Database::ReleaseSummary> Database::getReleaseSummaries()
 {
     return queryReleaseSummaries(m_db, "ORDER BY rel.name COLLATE NOCASE;");
+}
+
+std::vector<Database::LabelSummary> Database::getLabelSummaries()
+{
+    return queryLabelSummaries(m_db);
 }
 
 std::vector<Database::ArtistRelationship> Database::getRecordingArtists(const std::string& isrc)
@@ -1277,6 +1398,39 @@ std::vector<Database::TrackRow> Database::getTracksForRecording(const std::strin
         "WHERE rec.isrc = ?1 ORDER BY rel.release_date, rel.name COLLATE NOCASE, t.id;", isrc);
 }
 
+std::vector<Database::TrackRow> Database::getTracksForLabel(int64_t labelId)
+{
+    std::vector<TrackRow> out;
+    const std::string sql = std::string(kTrackRowSelect) +
+        "WHERE rel.label_id = ?1"
+        " ORDER BY rel.release_date, rel.name COLLATE NOCASE,"
+        " CASE WHEN t.number > 0 THEN 0 ELSE 1 END, t.number, t.id;";
+    sqlite3_stmt* s = nullptr;
+    if (sqlite3_prepare_v2(m_db, sql.c_str(), -1, &s, nullptr) != SQLITE_OK) return out;
+    sqlite3_bind_int64(s, 1, labelId);
+
+    auto names = artistNamesByKey(m_db, "recording_artists", "recording_id");
+    while (sqlite3_step(s) == SQLITE_ROW) {
+        Database::TrackRow r;
+        r.id          = sqlite3_column_int(s, 0);
+        r.number      = sqlite3_column_int(s, 1);
+        r.isrc        = colText(s, 2);
+        r.name        = colText(s, 3);
+        r.version     = colText(s, 4);
+        r.upc         = colText(s, 5);
+        r.releaseName = colText(s, 6);
+        r.labelId     = sqlite3_column_int64(s, 7);
+        r.labelName   = colText(s, 8);
+        r.playUri     = colText(s, 9);
+        r.saved       = sqlite3_column_int(s, 10) != 0;
+        auto it = names.find(r.isrc);
+        if (it != names.end()) r.artists = it->second;
+        out.push_back(std::move(r));
+    }
+    sqlite3_finalize(s);
+    return out;
+}
+
 std::vector<Database::TrackRow> Database::getTracksByTitle(const std::string& title)
 {
     return queryTrackRows(m_db,
@@ -1294,6 +1448,31 @@ std::vector<Database::ReleaseSummary> Database::getReleasesForArtist(const std::
         "   JOIN recording_artists ra ON ra.recording_id = t.recording_id"
         "   WHERE ra.artist_id = ?1 AND t.release_id IS NOT NULL)"
         " ORDER BY rel.release_date, rel.name COLLATE NOCASE;", isni);
+}
+
+std::vector<Database::ReleaseSummary> Database::getReleasesForLabel(int64_t labelId)
+{
+    std::vector<ReleaseSummary> out;
+    const std::string sql =
+        "SELECT rel.upc, rel.name, COALESCE(rel.release_date, ''),"
+        "       (SELECT COUNT(*) FROM tracks t WHERE t.release_id = rel.upc)"
+        " FROM releases rel WHERE rel.label_id = ?1"
+        " ORDER BY rel.release_date, rel.name COLLATE NOCASE;";
+    sqlite3_stmt* s = nullptr;
+    if (sqlite3_prepare_v2(m_db, sql.c_str(), -1, &s, nullptr) != SQLITE_OK) return out;
+    sqlite3_bind_int64(s, 1, labelId);
+
+    auto names = artistNamesByKey(m_db, "release_artists", "release_id");
+    while (sqlite3_step(s) == SQLITE_ROW) {
+        Database::ReleaseSummary r;
+        r.release    = { colText(s, 0), colText(s, 1), colText(s, 2) };
+        r.trackCount = sqlite3_column_int(s, 3);
+        auto it = names.find(r.release.upc);
+        if (it != names.end()) r.artists = it->second;
+        out.push_back(std::move(r));
+    }
+    sqlite3_finalize(s);
+    return out;
 }
 
 void Database::setTrackNumber(int64_t trackId, int number)
@@ -1339,6 +1518,16 @@ void Database::deleteTrack(int64_t trackId)
     if (sqlite3_prepare_v2(m_db, "DELETE FROM tracks WHERE id = ?;",
                            -1, &s, nullptr) != SQLITE_OK) return;
     sqlite3_bind_int64(s, 1, trackId);
+    sqlite3_step(s);
+    sqlite3_finalize(s);
+}
+
+void Database::deleteLabel(int64_t labelId)
+{
+    sqlite3_stmt* s = nullptr;
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM labels WHERE id = ?;",
+                           -1, &s, nullptr) != SQLITE_OK) return;
+    sqlite3_bind_int64(s, 1, labelId);
     sqlite3_step(s);
     sqlite3_finalize(s);
 }
@@ -1398,14 +1587,19 @@ bool Database::restoreLibrary(const LibrarySnapshot& snapshot)
                                 snapshot.tableName(table) + ";";
         ok = sqlite3_exec(m_db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
     }
-    // Deleting a release leaves its tracks standing, only detached from it.
+    // Deleting a release leaves its tracks standing, only detached from it;
+    // deleting a label leaves its releases standing, only detached from it.
     if (ok) {
         const std::string sql =
             "UPDATE tracks SET release_id = (SELECT s.release_id FROM " + snapshot.tableName("tracks") +
             " s WHERE s.id = tracks.id) WHERE release_id IS NULL AND id IN (SELECT id FROM " +
             snapshot.tableName("tracks") + " WHERE release_id IS NOT NULL)"
             " AND (SELECT s.release_id FROM " + snapshot.tableName("tracks") +
-            " s WHERE s.id = tracks.id) IN (SELECT upc FROM releases);";
+            " s WHERE s.id = tracks.id) IN (SELECT upc FROM releases);"
+            " UPDATE releases SET label_id = (SELECT s.label_id FROM " + snapshot.tableName("releases") +
+            " s WHERE s.upc = releases.upc) WHERE label_id IS NULL"
+            " AND (SELECT s.label_id FROM " + snapshot.tableName("releases") +
+            " s WHERE s.upc = releases.upc) IN (SELECT id FROM labels);";
         ok = sqlite3_exec(m_db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
     }
     if (sqlite3_exec(m_db, ok ? "COMMIT;" : "ROLLBACK;", nullptr, nullptr, nullptr) != SQLITE_OK && ok) {

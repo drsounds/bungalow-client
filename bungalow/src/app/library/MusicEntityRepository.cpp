@@ -50,6 +50,7 @@ MusicEntityRepository::MusicEntityRepository(Database& db) {
         m_artists          = SPArtist::findAll(conn);
         m_recordings       = SPRecording::findAll(conn);
         m_releases         = SPRelease::findAll(conn);
+        m_labels           = SPLabel::findAll(conn);
         m_tracks           = SPTrack::findAll(conn);
         m_recordingArtists = SPRecordingArtist::findAll(conn);
         m_releaseArtists   = SPReleaseArtist::findAll(conn);
@@ -66,6 +67,7 @@ MusicEntityRepository::MusicEntityRepository(Database& db) {
         m_artists.clear();
         m_recordings.clear();
         m_releases.clear();
+        m_labels.clear();
         m_tracks.clear();
         m_recordingArtists.clear();
         m_releaseArtists.clear();
@@ -76,6 +78,7 @@ MusicEntityRepository::MusicEntityRepository(Database& db) {
     for (const auto& artist : m_artists)       m_artistByIsni[artist.isni] = &artist;
     for (const auto& recording : m_recordings) m_recordingByIsrc[recording.isrc] = &recording;
     for (const auto& release : m_releases)     m_releaseByUpc[release.upc] = &release;
+    for (const auto& label : m_labels)         m_labelById[label.id] = &label;
     for (const auto& [trackId, playableId] : playableByTrack) {
         const auto uri = uriByPlayable.find(playableId);
         if (uri != uriByPlayable.end()) m_playUriByTrack[trackId] = uri->second;
@@ -120,10 +123,16 @@ const SPRelease* MusicEntityRepository::releaseOf(const SPTrack& track) const {
     return track.releaseId.empty() ? nullptr : lookup(m_releaseByUpc, track.releaseId);
 }
 
+const SPLabel* MusicEntityRepository::labelOf(const SPTrack& track) const {
+    const SPRelease* release = releaseOf(track);
+    return release && release->labelId != 0 ? lookup(m_labelById, release->labelId) : nullptr;
+}
+
 std::shared_ptr<const ReleaseEntity> MusicEntityRepository::makeRelease(const SPRelease& release) const {
     const int trackCount = static_cast<int>(std::count_if(m_tracks.begin(), m_tracks.end(),
         [&](const SPTrack& track) { return track.releaseId == release.upc; }));
-    return std::make_shared<ReleaseEntity>(release, creditsOf(release.upc, true), trackCount);
+    const SPLabel* label = release.labelId != 0 ? lookup(m_labelById, release.labelId) : nullptr;
+    return std::make_shared<ReleaseEntity>(release, label, creditsOf(release.upc, true), trackCount);
 }
 
 MusicEntityRepository::Tracks MusicEntityRepository::makeTracks(std::vector<const SPTrack*> tracks) const {
@@ -139,8 +148,10 @@ MusicEntityRepository::Tracks MusicEntityRepository::makeTracks(std::vector<cons
         const SPRecording* recording = lookup(m_recordingByIsrc, track->recordingId);
         if (!recording) continue;
         const SPRelease* release = releaseOf(*track);
+        const SPLabel* label = labelOf(*track);
         out.push_back(std::make_shared<TrackEntity>(
             *track, *recording, release ? std::optional<SPRelease>(*release) : std::nullopt,
+            label ? std::optional<SPLabel>(*label) : std::nullopt,
             lookup(credits, recording->isrc), lookup(m_playUriByTrack, track->id),
             m_savedTracks.count(track->id) != 0));
     }
@@ -175,6 +186,21 @@ std::shared_ptr<const RecordingEntity> MusicEntityRepository::recording(const st
 std::shared_ptr<const ReleaseEntity> MusicEntityRepository::release(const std::string& upc) const {
     const SPRelease* release = lookup(m_releaseByUpc, upc);
     return release ? makeRelease(*release) : nullptr;
+}
+
+std::shared_ptr<const LabelEntity> MusicEntityRepository::label(int64_t id) const {
+    const SPLabel* label = lookup(m_labelById, id);
+    if (!label) return nullptr;
+    const int releases = static_cast<int>(std::count_if(
+        m_releases.begin(), m_releases.end(),
+        [&](const SPRelease& release) { return release.labelId == id; }));
+    const int tracks = static_cast<int>(std::count_if(
+        m_tracks.begin(), m_tracks.end(),
+        [&](const SPTrack& track) {
+            const SPRelease* release = releaseOf(track);
+            return release && release->labelId == id;
+        }));
+    return std::make_shared<LabelEntity>(*label, releases, tracks);
 }
 
 // ── Browse lists ──────────────────────────────────────────────────────────────
@@ -244,9 +270,34 @@ MusicEntityRepository::Releases MusicEntityRepository::releases() const {
 
     Releases out;
     out.reserve(sorted.size());
-    for (const SPRelease* release : sorted)
+    for (const SPRelease* release : sorted) {
+        const int tracks = lookup(trackCount, release->upc);
+        const SPLabel* label = release->labelId != 0 ? lookup(m_labelById, release->labelId) : nullptr;
         out.push_back(std::make_shared<ReleaseEntity>(
-            *release, lookup(credits, release->upc), lookup(trackCount, release->upc)));
+            *release, label, lookup(credits, release->upc), tracks));
+    }
+    return out;
+}
+
+MusicEntityRepository::Labels MusicEntityRepository::labels() const {
+    std::unordered_map<int64_t, int> releaseCount, trackCount;
+    for (const auto& release : m_releases)
+        if (release.labelId != 0) ++releaseCount[release.labelId];
+    for (const auto& track : m_tracks)
+        if (const SPRelease* release = releaseOf(track); release && release->labelId != 0)
+            ++trackCount[release->labelId];
+
+    std::vector<const SPLabel*> sorted;
+    for (const auto& label : m_labels) sorted.push_back(&label);
+    std::stable_sort(sorted.begin(), sorted.end(), [](const SPLabel* a, const SPLabel* b) {
+        return compareNoCase(a->name, b->name) < 0;
+    });
+
+    Labels out;
+    out.reserve(sorted.size());
+    for (const SPLabel* label : sorted)
+        out.push_back(std::make_shared<LabelEntity>(
+            *label, lookup(releaseCount, label->id), lookup(trackCount, label->id)));
     return out;
 }
 
@@ -315,6 +366,23 @@ MusicEntityRepository::Tracks MusicEntityRepository::tracksForRecording(const st
     return makeTracks(std::move(sorted));
 }
 
+MusicEntityRepository::Tracks MusicEntityRepository::tracksForLabel(int64_t labelId) const {
+    std::vector<const SPTrack*> sorted;
+    for (const auto& track : m_tracks)
+        if (const SPRelease* release = releaseOf(track); release && release->labelId == labelId)
+            sorted.push_back(&track);
+    std::stable_sort(sorted.begin(), sorted.end(), [this](const SPTrack* a, const SPTrack* b) {
+        const SPRelease* ra = releaseOf(*a);
+        const SPRelease* rb = releaseOf(*b);
+        if (ra && rb) {
+            if (ra->releaseDate != rb->releaseDate) return ra->releaseDate < rb->releaseDate;
+            if (const int byName = compareNoCase(ra->name, rb->name)) return byName < 0;
+        }
+        return positionLess(*a, *b);
+    });
+    return makeTracks(std::move(sorted));
+}
+
 MusicEntityRepository::Releases MusicEntityRepository::releasesForArtist(const std::string& isni) const {
     std::unordered_set<std::string> upcs;
     for (const auto& credit : m_releaseArtists)
@@ -329,6 +397,21 @@ MusicEntityRepository::Releases MusicEntityRepository::releasesForArtist(const s
     std::vector<const SPRelease*> sorted;
     for (const auto& release : m_releases)
         if (upcs.count(release.upc)) sorted.push_back(&release);
+    std::stable_sort(sorted.begin(), sorted.end(), [](const SPRelease* a, const SPRelease* b) {
+        if (a->releaseDate != b->releaseDate) return a->releaseDate < b->releaseDate;
+        return compareNoCase(a->name, b->name) < 0;
+    });
+
+    Releases out;
+    out.reserve(sorted.size());
+    for (const SPRelease* release : sorted) out.push_back(makeRelease(*release));
+    return out;
+}
+
+MusicEntityRepository::Releases MusicEntityRepository::releasesForLabel(int64_t labelId) const {
+    std::vector<const SPRelease*> sorted;
+    for (const auto& release : m_releases)
+        if (release.labelId == labelId) sorted.push_back(&release);
     std::stable_sort(sorted.begin(), sorted.end(), [](const SPRelease* a, const SPRelease* b) {
         if (a->releaseDate != b->releaseDate) return a->releaseDate < b->releaseDate;
         return compareNoCase(a->name, b->name) < 0;

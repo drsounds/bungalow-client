@@ -12,8 +12,8 @@ namespace views {
 ReleasesLibraryView::ReleasesLibraryView(SPElement *parent, Database *db) :
 	MusicBrowseView(parent, db) {
 	addPage("releases", "Releases", "bungalow:library:releases",
-			{MusicColumn::Name, MusicColumn::Artists, MusicColumn::Date, MusicColumn::TrackCount,
-			 MusicColumn::Upc});
+			{MusicColumn::Name, MusicColumn::Artists, MusicColumn::Label, MusicColumn::Date,
+			 MusicColumn::TrackCount, MusicColumn::Upc});
 	this->tabBar->addToolButton("add", "+");
 }
 

@@ -24,6 +24,8 @@ public:
     bool remove(SPDBConnection& conn) override;
 
     static std::optional<SPLabel> find(SPDBConnection& conn, int64_t id);
+    /** The label named @p name (case-insensitive), if there is one. */
+    static std::optional<SPLabel> findByName(SPDBConnection& conn, const std::string& name);
     static std::vector<SPLabel>   findAll(SPDBConnection& conn);
 
 private:

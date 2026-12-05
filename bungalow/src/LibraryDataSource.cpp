@@ -8,7 +8,7 @@ namespace space {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-static const char* kColumnNames[] = { "Name", "Artists", "Release" };
+static const char* kColumnNames[] = { "Name", "Artists", "Release", "Label" };
 
 // Joins saves → tracks → recordings → releases → recording_artists → artists.
 // GROUP_CONCAT aggregates artist names per save row.
@@ -17,6 +17,7 @@ static const char* kQuery = R"(
         rec.name                                     AS name,
         COALESCE(GROUP_CONCAT(DISTINCT a.name), '')  AS artists,
         COALESCE(rel.name, '')                       AS release_name,
+        COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), '') AS label_name,
         t.id                                         AS track_id,
         CASE WHEN EXISTS (
             SELECT 1 FROM playable_tracks pt WHERE pt.track_id = t.id
@@ -52,7 +53,7 @@ int LibraryDataSource::getRowCount() {
 }
 
 std::string LibraryDataSource::getTextForColumn(int column) {
-    if (column >= 0 && column < 3) return kColumnNames[column];
+    if (column >= 0 && column < 4) return kColumnNames[column];
     return "";
 }
 
@@ -68,6 +69,7 @@ std::string LibraryDataSource::getTextForCell(int column, int row) {
         case 0: return r.name;
         case 1: return r.artists;
         case 2: return r.releaseName;
+        case 3: return r.labelName;
         default: return "";
     }
 }
@@ -112,11 +114,12 @@ void LibraryDataSource::load(sqlite3* db) {
         r.name        = col(0);
         r.artists     = col(1);
         r.releaseName = col(2);
-        r.trackId     = sqlite3_column_int(stmt, 3);
-        r.playable    = sqlite3_column_int(stmt, 4) != 0;
+        r.labelName   = col(3);
+        r.trackId     = sqlite3_column_int(stmt, 4);
+        r.playable    = sqlite3_column_int(stmt, 5) != 0;
 
         // artist_links is "isni<US>name" per artist, separated by <RS>.
-        const std::string artistLinks = col(5);
+        const std::string artistLinks = col(6);
         for (size_t start = 0; start < artistLinks.size();) {
             size_t end = artistLinks.find('\x1e', start);
             if (end == std::string::npos) end = artistLinks.size();
@@ -129,7 +132,7 @@ void LibraryDataSource::load(sqlite3* db) {
             }
             start = end + 1;
         }
-        const std::string upc = col(6);
+        const std::string upc = col(7);
         if (!upc.empty() && !r.releaseName.empty())
             r.releaseMarkup = SPRichText::link("bungalow:library:release:" + upc, r.releaseName);
         m_rows.push_back(std::move(r));

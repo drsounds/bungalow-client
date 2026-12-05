@@ -43,8 +43,13 @@ older schemas.
 | `user_<name>` | one table per user-defined table |
 
 The `SP*` classes in `bungalow/include/models` (`SPArtist`, `SPRecording`,
-`SPRelease`, `SPTrack`, `SPAudioFile`, `SPPlayable`, …) are the object models
-for these tables.
+`SPRelease`, `SPLabel`, `SPTrack`, `SPAudioFile`, `SPPlayable`, …) are the
+object models for these tables.
+
+A release carries its record label through `releases.label_id`; tracks show
+the label of their release. The library's sidebar has a **Labels** browse page
+(`bungalow:library:labels`) with a per-label detail page, and the Releases and
+All Tracks tables have a Label column.
 
 ## Importing local files
 
@@ -60,6 +65,7 @@ Then it breaks the file out into the content tables:
 | Title (minus a `(Version)` or `(feat. X)` suffix) and version | a `recordings` row, keyed by the ISRC tag |
 | Artist, split on `;` and feat./ft. | `artists` and `recording_artists` credits, the first one primary |
 | Album, album artist and year | a `releases` row with a `release_artists` credit |
+| Label (TPUB / LABEL / PUBLISHER) | the release's `labels` row, linked through `releases.label_id` |
 | Track number | `tracks.number` on the recording's track on that release |
 
 The track is linked to the file (`track_audio_files`, `playable_tracks`) and

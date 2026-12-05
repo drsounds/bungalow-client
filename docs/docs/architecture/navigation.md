@@ -79,6 +79,8 @@ in use:
 | `bungalow:player` | `PlayerView` (now playing) | `StartFeature` |
 | `bungalow:config` | `ConfigView` (settings) | `SettingsFeature` |
 | `bungalow:library` | `LibraryView` | `LibraryConcept` |
+| `bungalow:library:artists`, `:releases`, `:recordings`, `:labels`, `:tracks` | library browse pages | `LibraryConcept` |
+| `bungalow:library:artist:<isni>`, `:release:<upc>`, `:recording:<isrc>`, `:label:<id>` | library detail pages | `LibraryConcept` |
 | `bungalow:localfiles` | `LocalFilesView` | `LibraryConcept` |
 | `bungalow:downloads` | `DownloadsView` | `DownloadsFeature` |
 | `bungalow:database` | `DatabaseManagerView` (table manager) | `DatabaseFeature` |
@@ -116,6 +118,7 @@ bundles navigate.
 navigation::SidebarNode library("Library", "bungalow:library");
 library.setIconPath("icons/Library.svg").setExpanded(true);
 library.addChild(navigation::SidebarNode("Tracks", "bungalow:library"));
+library.addChild(navigation::SidebarNode("Labels", "bungalow:library:labels"));
 ```
 
 * A top-level node **without a URI is a section** (`MAIN`, `LIBRARY`, `APPS`,

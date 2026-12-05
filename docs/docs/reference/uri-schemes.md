@@ -41,6 +41,8 @@ view that accepts the URI. See [Navigation](../architecture/navigation.md).
 | `bungalow:player`, `bungalow:player:…` | Now Playing | `StartFeature` |
 | `bungalow:config` | Settings | `SettingsFeature` |
 | `bungalow:library` | Library tracks | `LibraryConcept` |
+| `bungalow:library:artists`, `:releases`, `:recordings`, `:labels`, `:tracks` | Library browse pages | `LibraryConcept` |
+| `bungalow:library:artist:<isni>`, `:release:<upc>`, `:recording:<isrc>`, `:label:<id>` | Library detail pages | `LibraryConcept` |
 | `bungalow:localfiles` | Local files | `LibraryConcept` |
 | `bungalow:downloads`, `bungalow:downloads#…` | Downloads | `DownloadsFeature` |
 | `bungalow:database` | Table manager | `DatabaseFeature` |

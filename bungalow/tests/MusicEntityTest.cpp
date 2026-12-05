@@ -33,7 +33,7 @@ std::string describe(const std::vector<Database::TrackRow>& rows) {
     for (const auto& t : rows)
         out += std::to_string(t.id) + "|" + (t.number > 0 ? std::to_string(t.number) : "") + "|" +
                t.isrc + "|" + t.name + "|" + t.version + "|" + t.artists + "|" + t.upc + "|" +
-               t.releaseName + "|" + t.playUri + "|" + (t.saved ? "Yes" : "") + "\n";
+               t.releaseName + "|" + t.labelName + "|" + t.playUri + "|" + (t.saved ? "Yes" : "") + "\n";
     return out;
 }
 
@@ -43,8 +43,8 @@ std::string describe(const MusicEntityRepository::Tracks& tracks) {
         out += t->id() + "|" + t->text(MusicColumn::Number) + "|" + t->isrc() + "|" +
                t->text(MusicColumn::Name) + "|" + t->text(MusicColumn::Version) + "|" +
                t->text(MusicColumn::Artists) + "|" + (t->release() ? t->release()->upc : "") + "|" +
-               t->text(MusicColumn::Release) + "|" + t->playUri() + "|" +
-               t->text(MusicColumn::Saved) + "\n";
+               t->text(MusicColumn::Release) + "|" + t->text(MusicColumn::Label) + "|" +
+               t->playUri() + "|" + t->text(MusicColumn::Saved) + "\n";
     return out;
 }
 
@@ -63,7 +63,6 @@ std::string describe(const MusicEntityRepository::Releases& releases) {
                r->text(MusicColumn::Artists) + "|" + r->text(MusicColumn::TrackCount) + "\n";
     return out;
 }
-
 void addPlayable(Database& db, int64_t trackId, const std::string& uri) {
     SPDBConnection conn(db);
     SPPlayable playable(uri);
@@ -111,6 +110,16 @@ int main() {
         const int64_t duetLoose       = db.upsertTrack("isrc-4", "");
         db.upsertTrack("isrc-5", "upc-c");
 
+        // Labels: upc-a is on one, upc-b on another; upc-c and the loose
+        // tracks carry none. upsertLabel merges case-insensitively.
+        const int64_t zebraLabel   = db.upsertLabel("Parlophone");
+        const int64_t alphaLabel   = db.upsertLabel("Apple Records");
+        const int64_t parlophoneId = db.upsertLabel("parlophone");
+        expect(std::to_string(parlophoneId), std::to_string(zebraLabel), "a label resolves to the same id in any case");
+        db.upsertRelease("upc-a", "Zebra Hits", "1999-01-01", zebraLabel);
+        db.upsertRelease("upc-b", "alpha Songs", "1974-03-04", alphaLabel);
+        db.upsertRelease("upc-c", "Middle", "");
+
         // Numbered tracks come first in number order; unnumbered ones follow as inserted.
         db.setTrackNumber(helpOnZebra, 1);
         db.setTrackNumber(duetOnZebra, 2);
@@ -146,8 +155,39 @@ int main() {
             expect(describe(library.releasesForArtist(isni)), describe(db.getReleasesForArtist(isni)),
                    std::string("releases for artist ") + isni);
 
-        // ── Artists ──────────────────────────────────────────────────────────
+        // ── Labels ───────────────────────────────────────────────────────────
         std::string expected, actual;
+        for (const auto& l : db.getLabelSummaries())
+            expected += std::to_string(l.label.id) + "|" + l.label.name + "|" +
+                        std::to_string(l.releaseCount) + "|" + std::to_string(l.trackCount) + "\n";
+        for (const auto& l : library.labels())
+            actual += l->id() + "|" + l->text(MusicColumn::Name) + "|" +
+                      l->text(MusicColumn::ReleaseCount) + "|" + l->text(MusicColumn::TrackCount) + "\n";
+        expect(actual, expected, "labels");
+
+        expect(describe(library.releasesForLabel(zebraLabel)), describe(db.getReleasesForLabel(zebraLabel)),
+               "releases for the zebra label");
+        expect(describe(library.tracksForLabel(zebraLabel)), describe(db.getTracksForLabel(zebraLabel)),
+               "tracks for the zebra label");
+        expect(describe(library.tracksForLabel(alphaLabel)), describe(db.getTracksForLabel(alphaLabel)),
+               "tracks for the alpha label");
+        expect(describe(library.tracksForLabel(987654)), describe(db.getTracksForLabel(987654)),
+               "tracks for a missing label");
+        const auto parlophone = library.label(zebraLabel);
+        expect(parlophone ? parlophone->name() : "", "Parlophone", "the label page is found by id");
+        expect(library.label(987654) ? "found" : "none", "none", "missing label");
+
+        // Tracks carry their release's label; tracks without one show none.
+        const auto zebraTracks = library.tracksForRelease("upc-a");
+        expect(zebraTracks.empty() ? "?" : zebraTracks.front()->text(MusicColumn::Label),
+               "Parlophone", "a track's label column");
+        const auto looseTracks = library.tracksForRecording("isrc-3");
+        expect(looseTracks.size() == 1 && looseTracks[0]->label() == nullptr ? "none" : "some",
+               "none", "a track without a release has no label");
+
+        // ── Artists ──────────────────────────────────────────────────────────
+        expected.clear();
+        actual.clear();
         for (const auto& a : db.getArtistSummaries())
             expected += a.artist.isni + "|" + a.artist.name + "|" +
                         std::to_string(a.recordingCount) + "|" + std::to_string(a.releaseCount) + "\n";
@@ -234,6 +274,16 @@ int main() {
         db.deleteArtist("isni-abba");
         expect(db.restoreLibrary(*snapshot) ? "ok" : "failed", "ok", "restoring a deleted recording and artist");
         expect(state(), before, "undo of a recording and artist delete");
+
+        // Deleting a label detaches its releases; a snapshot puts the link back.
+        snapshot = db.snapshotLibrary();
+        const Database::ReleaseRecord withLabel = db.getRelease("upc-a");
+        db.deleteLabel(withLabel.labelId);
+        expect(db.getRelease("upc-a").labelId == 0 ? "detached" : "kept", "detached",
+               "deleting a label detaches its releases");
+        expect(db.restoreLibrary(*snapshot) ? "ok" : "failed", "ok", "restoring a deleted label");
+        expect(db.getRelease("upc-a").labelId == withLabel.labelId ? "relinked" : "lost", "relinked",
+               "undo of a label delete puts the release's label back");
 
         // Rows added after the snapshot stay.
         snapshot = db.snapshotLibrary();

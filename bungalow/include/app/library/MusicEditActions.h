@@ -28,6 +28,15 @@ namespace space::views::edit {
     /** @return the saved release's UPC, or "" when cancelled. */
     std::string release(Database& db, const std::string& upc = "");
 
+    /** The label's id, or a newly created one; @return 0 when cancelled. */
+    int64_t label(Database& db, int64_t labelId = 0);
+
+    /**
+     * Resolve a label name (any case) to its id, creating the label when it
+     * doesn't exist. @return the id, 0 for an empty name.
+     */
+    int64_t resolveLabelName(Database& db, const std::string& name);
+
     /**
      * Pick a recording (or create one) and add it as the next track on the
      * release. @return true when a track was added.
@@ -36,7 +45,8 @@ namespace space::views::edit {
 
     /**
      * Edit a track's recording (name, version, artists) and its release (an
-     * existing one by name, a new one, or none). @return true when saved.
+     * existing one by name, a new one, or none), including the release's
+     * label. @return true when saved.
      */
     bool track(Database& db, int trackId);
 

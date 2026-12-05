@@ -29,6 +29,7 @@ public:
     using Artists    = std::vector<std::shared_ptr<const ArtistEntity>>;
     using Recordings = std::vector<std::shared_ptr<const RecordingEntity>>;
     using Releases   = std::vector<std::shared_ptr<const ReleaseEntity>>;
+    using Labels     = std::vector<std::shared_ptr<const LabelEntity>>;
     using Tracks     = std::vector<std::shared_ptr<const TrackEntity>>;
 
     explicit MusicEntityRepository(Database& db);
@@ -40,11 +41,13 @@ public:
     std::shared_ptr<const ArtistEntity>    artist(const std::string& isni) const;
     std::shared_ptr<const RecordingEntity> recording(const std::string& isrc) const;
     std::shared_ptr<const ReleaseEntity>   release(const std::string& upc) const;
+    std::shared_ptr<const LabelEntity>     label(int64_t id) const;
 
     /** Browse lists, ordered by name (case-insensitive). */
     Artists    artists() const;
     Recordings recordings() const;
     Releases   releases() const;
+    Labels     labels() const;
 
     /** Every track, ordered by release then position; tracks without a release last. */
     Tracks tracks() const;
@@ -54,8 +57,12 @@ public:
     Tracks tracksForArtist(const std::string& isni) const;
     /** Tracks of one recording (one per release it appears on), oldest release first. */
     Tracks tracksForRecording(const std::string& isrc) const;
+    /** Tracks whose release carries the label, oldest release first. */
+    Tracks tracksForLabel(int64_t labelId) const;
     /** Releases the artist is credited on, or that contain their recordings. */
     Releases releasesForArtist(const std::string& isni) const;
+    /** Releases the label carries, oldest first. */
+    Releases releasesForLabel(int64_t labelId) const;
 
 private:
     std::vector<SPArtist> creditsOf(const std::string& key, bool release) const;
@@ -63,10 +70,13 @@ private:
     /** Entities for @p tracks, in that order; tracks whose recording is missing are skipped. */
     Tracks makeTracks(std::vector<const SPTrack*> tracks) const;
     const SPRelease* releaseOf(const SPTrack& track) const;
+    /** The label of @p track's release, nullptr without a release or without a label. */
+    const SPLabel* labelOf(const SPTrack& track) const;
 
     std::vector<SPArtist>          m_artists;
     std::vector<SPRecording>       m_recordings;
     std::vector<SPRelease>         m_releases;
+    std::vector<SPLabel>           m_labels;
     std::vector<SPTrack>           m_tracks;
     std::vector<SPRecordingArtist> m_recordingArtists; // in credit order
     std::vector<SPReleaseArtist>   m_releaseArtists;   // in credit order
@@ -75,6 +85,7 @@ private:
     std::unordered_map<std::string, const SPArtist*>    m_artistByIsni;
     std::unordered_map<std::string, const SPRecording*> m_recordingByIsrc;
     std::unordered_map<std::string, const SPRelease*>   m_releaseByUpc;
+    std::unordered_map<int64_t, const SPLabel*>         m_labelById;
 
     std::unordered_map<int64_t, std::string> m_playUriByTrack;
     std::unordered_set<int64_t>              m_savedTracks;

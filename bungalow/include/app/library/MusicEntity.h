@@ -2,6 +2,7 @@
 
 #include "datasource/Node.h"
 #include "models/SPArtist.h"
+#include "models/SPLabel.h"
 #include "models/SPRecording.h"
 #include "models/SPRelease.h"
 #include "models/SPTrack.h"
@@ -17,6 +18,7 @@ enum class MusicColumn {
     Name,
     Version,
     Artists,
+    Label,          // the release's record label, "" without one
     Release,        // the release's name, "" without one
     Appearance,     // the release's name, "(no release)" without one
     Date,
@@ -51,8 +53,7 @@ public:
 };
 
 /** An artist, with how much of the library credits them. */
-class ArtistEntity final : public MusicEntity {
-public:
+class ArtistEntity final : public MusicEntity {public:
     ArtistEntity(SPArtist artist, int recordingCount, int releaseCount);
 
     const SPArtist& artist() const { return m_artist; }
@@ -69,9 +70,27 @@ private:
     int      m_releaseCount   = 0;
 };
 
-/** A recording with its credited artists. It plays through one of its tracks. */
-class RecordingEntity final : public MusicEntity {
+/** A record label, with how much of the library carries it. */
+class LabelEntity final : public MusicEntity {
 public:
+    LabelEntity(SPLabel label, int releaseCount, int trackCount);
+
+    const SPLabel& label() const { return m_label; }
+
+    std::string id() const override { return std::to_string(m_label.id); }
+    std::string name() const override { return m_label.name; }
+    std::string uri() const override { return "musik:label:" + std::to_string(m_label.id); }
+    bool        isPlayable() const override { return true; } // not greyed out: rows open the label page
+    std::string text(MusicColumn column) const override;
+
+private:
+    SPLabel m_label;
+    int     m_releaseCount = 0;
+    int     m_trackCount   = 0;
+};
+
+/** A recording with its credited artists. It plays through one of its tracks. */
+class RecordingEntity final : public MusicEntity {public:
     /** @p trackId and @p playUri are the track the recording plays through, 0 / "" when it has none. */
     RecordingEntity(SPRecording recording, std::vector<SPArtist> artists,
                     int64_t trackId, std::string playUri);
@@ -95,12 +114,16 @@ private:
     std::string           m_playUri;
 };
 
-/** A release with its credited artists and track count. */
+/** A release with its credited artists, its label and track count. */
 class ReleaseEntity final : public MusicEntity {
 public:
-    ReleaseEntity(SPRelease release, std::vector<SPArtist> artists, int trackCount);
+    /** @p label is the release's label, nullptr without one (owned by the caller's repository). */
+    ReleaseEntity(SPRelease release, const SPLabel* label,
+                  std::vector<SPArtist> artists, int trackCount);
 
     const SPRelease&             release() const { return m_release; }
+    /** nullptr for a release without a label. */
+    const SPLabel*   labelPtr() const;
     const std::vector<SPArtist>& artists() const { return m_artists; }
 
     std::string id() const override { return m_release.upc; }
@@ -113,6 +136,8 @@ public:
 
 private:
     SPRelease             m_release;
+    SPLabel               m_label;   // filled from the caller's label, "" without one
+    bool                  m_hasLabel = false;
     std::vector<SPArtist> m_artists;
     int                   m_trackCount = 0;
 };
@@ -125,12 +150,15 @@ class TrackEntity final : public MusicEntity {
 public:
     /** @p artists are the recording's credits; @p playUri is "" when the track has no playable. */
     TrackEntity(SPTrack track, SPRecording recording, std::optional<SPRelease> release,
-                std::vector<SPArtist> artists, std::string playUri, bool saved);
+                std::optional<SPLabel> label, std::vector<SPArtist> artists,
+                std::string playUri, bool saved);
 
     const SPTrack&               track() const { return m_track; }
     const SPRecording&           recording() const { return m_recording; }
     /** nullptr for a track without a release. */
     const SPRelease*             release() const { return m_release ? &*m_release : nullptr; }
+    /** The release's label, nullptr without a release or without a label on it. */
+    const SPLabel*               label() const { return m_label ? &*m_label : nullptr; }
     const std::vector<SPArtist>& artists() const { return m_artists; }
     bool                         saved() const { return m_saved; }
 
@@ -149,6 +177,7 @@ private:
     SPTrack                  m_track;
     SPRecording              m_recording;
     std::optional<SPRelease> m_release;
+    std::optional<SPLabel>   m_label;
     std::vector<SPArtist>    m_artists;
     std::string              m_playUri;
     bool                     m_saved = false;

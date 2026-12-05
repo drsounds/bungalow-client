@@ -15,7 +15,8 @@ constexpr char kQuery[] = R"(
         t.id,
         rec.name,
         COALESCE(GROUP_CONCAT(DISTINCT a.name), ''),
-        COALESCE(rel.name, '')
+        COALESCE(rel.name, ''),
+        COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), '')
     FROM saves s
     JOIN tracks             t   ON t.id            = s.track_id
     JOIN recordings         rec ON rec.isrc         = t.recording_id
@@ -25,6 +26,11 @@ constexpr char kQuery[] = R"(
     WHERE s.deleted_at IS NULL
       AND (rec.name LIKE ?1 ESCAPE '\'
            OR rel.name LIKE ?1 ESCAPE '\'
+           OR EXISTS (SELECT 1
+                      FROM releases rel2
+                      JOIN labels l2 ON l2.id = rel2.label_id
+                      WHERE rel2.upc = t.release_id
+                        AND l2.name LIKE ?1 ESCAPE '\')
            OR EXISTS (SELECT 1
                       FROM recording_artists ra2
                       JOIN artists a2 ON a2.isni = ra2.artist_id
@@ -87,6 +93,15 @@ constexpr EntityQuery kEntityQueries[] = {
         ORDER BY rec.name COLLATE NOCASE
         LIMIT ?3
     )" },
+    { search::EntityKind::Other, "label", R"(
+        SELECT l.id, l.name,
+               CAST((SELECT COUNT(*) FROM releases rel WHERE rel.label_id = l.id) AS TEXT)
+               || ' releases'
+        FROM labels l
+        WHERE l.name LIKE ?1 ESCAPE '\' OR CAST(l.id AS TEXT) = ?2
+        ORDER BY l.name COLLATE NOCASE
+        LIMIT ?3
+    )" },
 };
 
 void searchEntities(sqlite3* db, const EntityQuery& q, const std::string& pattern,
@@ -131,8 +146,11 @@ std::vector<search::SearchResult> LibrarySearchProvider::search(const std::strin
         result.title = columnText(stmt, 1);
         result.subtitle = columnText(stmt, 2);
         const std::string release = columnText(stmt, 3);
+        const std::string label   = columnText(stmt, 4);
         if (!release.empty())
             result.subtitle += result.subtitle.empty() ? release : " \xE2\x80\x94 " + release;
+        if (!label.empty())
+            result.subtitle += result.subtitle.empty() ? label : " \xE2\x80\x94 " + label;
         result.uri = "bungalow:track:" + std::to_string(sqlite3_column_int64(stmt, 0));
         result.source = getName();
         results.push_back(std::move(result));

@@ -13,6 +13,7 @@ struct LibraryRow {
     std::string name;        // recording name
     std::string artists;     // comma-joined recording artist names
     std::string releaseName; // release name
+    std::string labelName;   // the release's label name, "" without one
     std::string artistsMarkup; // the artists as links to their pages (SPRichText markup), "" without any
     std::string releaseMarkup; // the release as a link to its page, "" without one
     int         trackId  = 0;
@@ -23,17 +24,17 @@ struct LibraryRow {
  * LibraryDataSource
  *
  * Queries the 'saves' table (non-deleted) and joins through:
- *   saves → tracks → recordings → releases
+ *   saves → tracks → recordings → releases → labels
  *   recordings → recording_artists → artists   (for the Artists column)
  *
- * Columns exposed: Name | Artists | Release
+ * Columns exposed: Name | Artists | Release | Label
  */
 class LibraryDataSource : public SPTableDataSource {
 public:
     explicit LibraryDataSource(sqlite3* db);
     ~LibraryDataSource() override = default;
 
-    int         getColumnCount()                    override { return 3; }
+    int         getColumnCount()                    override { return 4; }
     int         getRowCount()                       override;
     std::string getTextForCell(int column, int row) override;
     std::string getMarkupForCell(int column, int row) override;

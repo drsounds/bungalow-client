@@ -18,6 +18,15 @@ std::string joinNames(const std::vector<SPArtist>& artists) {
 // The library's detail pages; see views::libraryUri().
 const char* const kArtistPage  = "bungalow:library:artist:";
 const char* const kReleasePage = "bungalow:library:release:";
+const char* const kLabelPage   = "bungalow:library:label:";
+
+// One link to the label page for the label named @p name; empty for an
+// unnamed one.
+std::vector<EntityLink> labelPageLink(const SPLabel& label) {
+    if (label.name.empty())
+        return {};
+    return {{label.name, kLabelPage + std::to_string(label.id)}};
+}
 
 // One link per artist, to the artist's page, in credit order.
 std::vector<EntityLink> artistPageLinks(const std::vector<SPArtist>& artists) {
@@ -43,6 +52,7 @@ std::string musicColumnTitle(MusicColumn column) {
     case MusicColumn::Name:           return "Name";
     case MusicColumn::Version:        return "Version";
     case MusicColumn::Artists:        return "Artists";
+    case MusicColumn::Label:          return "Label";
     case MusicColumn::Release:        return "Release";
     case MusicColumn::Appearance:     return "Release";
     case MusicColumn::Date:           return "Date";
@@ -86,6 +96,19 @@ std::string ArtistEntity::text(MusicColumn column) const {
     }
 }
 
+// ── LabelEntity ───────────────────────────────────────────────────────────────
+
+LabelEntity::LabelEntity(SPLabel label, int releaseCount, int trackCount)
+    : m_label(std::move(label)), m_releaseCount(releaseCount), m_trackCount(trackCount) {}
+
+std::string LabelEntity::text(MusicColumn column) const {
+    switch (column) {
+    case MusicColumn::TrackCount:   return std::to_string(m_trackCount);
+    case MusicColumn::ReleaseCount: return std::to_string(m_releaseCount);
+    default:                        return MusicEntity::text(column);
+    }
+}
+
 // ── RecordingEntity ───────────────────────────────────────────────────────────
 
 RecordingEntity::RecordingEntity(SPRecording recording, std::vector<SPArtist> artists,
@@ -111,8 +134,20 @@ std::string RecordingEntity::text(MusicColumn column) const {
 
 // ── ReleaseEntity ─────────────────────────────────────────────────────────────
 
-ReleaseEntity::ReleaseEntity(SPRelease release, std::vector<SPArtist> artists, int trackCount)
-    : m_release(std::move(release)), m_artists(std::move(artists)), m_trackCount(trackCount) {}
+ReleaseEntity::ReleaseEntity(SPRelease release, const SPLabel* label,
+                             std::vector<SPArtist> artists, int trackCount)
+    : m_release(std::move(release)), m_artists(std::move(artists)), m_trackCount(trackCount) {
+    if (label) {
+        m_label    = *label;
+        m_hasLabel = true;
+    }
+    // The release model points at the label copy held here.
+    m_release.label = m_hasLabel ? &m_label : nullptr;
+}
+
+const SPLabel* ReleaseEntity::labelPtr() const {
+    return m_hasLabel ? &m_label : nullptr;
+}
 
 std::string ReleaseEntity::artistNames() const {
     return joinNames(m_artists);
@@ -124,6 +159,7 @@ std::vector<EntityLink> ReleaseEntity::artistLinks() const {
 
 std::string ReleaseEntity::text(MusicColumn column) const {
     switch (column) {
+    case MusicColumn::Label:      return m_hasLabel ? m_label.name : "";
     case MusicColumn::Date:       return m_release.releaseDate;
     case MusicColumn::TrackCount: return std::to_string(m_trackCount);
     case MusicColumn::Upc:        return views::displayId(m_release.upc);
@@ -134,22 +170,27 @@ std::string ReleaseEntity::text(MusicColumn column) const {
 // ── TrackEntity ───────────────────────────────────────────────────────────────
 
 TrackEntity::TrackEntity(SPTrack track, SPRecording recording, std::optional<SPRelease> release,
-                         std::vector<SPArtist> artists, std::string playUri, bool saved)
+                         std::optional<SPLabel> label, std::vector<SPArtist> artists,
+                         std::string playUri, bool saved)
     : m_track(std::move(track)), m_recording(std::move(recording)), m_release(std::move(release)),
-      m_artists(std::move(artists)), m_playUri(std::move(playUri)), m_saved(saved) {
+      m_label(std::move(label)), m_artists(std::move(artists)), m_playUri(std::move(playUri)),
+      m_saved(saved) {
     m_track.recording = &m_recording;
     m_track.release   = m_release ? &*m_release : nullptr;
+    // The release model points at the label copy held here (SPRelease::label is non-owning).
+    if (m_release) m_release->label = m_label ? &*m_label : nullptr;
 }
 
 std::string TrackEntity::artistNames() const {
     return joinNames(m_artists);
 }
-
 std::vector<EntityLink> TrackEntity::artistLinks() const {
     return artistPageLinks(m_artists);
 }
 
 std::vector<EntityLink> TrackEntity::links(MusicColumn column) const {
+    if (column == MusicColumn::Label)
+        return m_label ? labelPageLink(*m_label) : std::vector<EntityLink>();
     const bool releaseColumn = column == MusicColumn::Release || column == MusicColumn::Appearance;
     if (releaseColumn && m_release && !m_release->name.empty() && !m_release->upc.empty())
         return {{m_release->name, kReleasePage + m_release->upc}};
@@ -159,6 +200,7 @@ std::vector<EntityLink> TrackEntity::links(MusicColumn column) const {
 std::string TrackEntity::text(MusicColumn column) const {
     switch (column) {
     case MusicColumn::Version:    return m_recording.version;
+    case MusicColumn::Label:      return m_label ? m_label->name : "";
     case MusicColumn::Release:    return m_release ? m_release->name : "";
     case MusicColumn::Appearance: return m_release && !m_release->name.empty() ? m_release->name : "(no release)";
     case MusicColumn::Date:       return m_release ? m_release->releaseDate : "";

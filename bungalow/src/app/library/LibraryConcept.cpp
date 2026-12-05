@@ -3,6 +3,8 @@
 #include "app/AppContext.h"
 #include "app/library/ArtistDetailView.h"
 #include "app/library/ArtistsLibraryView.h"
+#include "app/library/LabelDetailView.h"
+#include "app/library/LabelsLibraryView.h"
 #include "app/library/LibrarySearchProvider.h"
 #include "app/library/RecordingDetailView.h"
 #include "app/library/RecordingsLibraryView.h"
@@ -33,10 +35,12 @@ public:
             new views::ArtistsLibraryView(viewStack, library),
             new views::ReleasesLibraryView(viewStack, library),
             new views::RecordingsLibraryView(viewStack, library),
+            new views::LabelsLibraryView(viewStack, library),
             new views::TracksLibraryView(viewStack, library),
             new views::ArtistDetailView(viewStack, library),
             new views::ReleaseDetailView(viewStack, library),
             new views::RecordingDetailView(viewStack, library),
+            new views::LabelDetailView(viewStack, library),
         };
     }
 
@@ -47,6 +51,7 @@ public:
         // Browse the whole music database, not just saved tracks.
         libraryItem.addChild(navigation::SidebarNode("Artists", "bungalow:library:artists").setIconPath("icons/MusicNote.svg"));
         libraryItem.addChild(navigation::SidebarNode("Releases", "bungalow:library:releases").setIconPath("icons/MusicNote.svg"));
+        libraryItem.addChild(navigation::SidebarNode("Labels", "bungalow:library:labels").setIconPath("icons/MusicNote.svg"));
         libraryItem.addChild(navigation::SidebarNode("Recordings", "bungalow:library:recordings").setIconPath("icons/MusicNote.svg"));
         libraryItem.addChild(navigation::SidebarNode("All Tracks", "bungalow:library:tracks").setIconPath("icons/MusicNote.svg"));
         libraryItem.addChild(navigation::SidebarNode("Local Files", "bungalow:localfiles").setIconPath("icons/MusicFile.svg"));

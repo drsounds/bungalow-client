@@ -138,6 +138,7 @@ std::string release(Database& db, const std::string& upc) {
         { "UPC",          r.upc,         adding ? kIdentifierHint : "",  false, !adding },
         { "Name",         r.name,        "",                             true,  false   },
         { "Release date", r.releaseDate, "YYYY-MM-DD, YYYY-MM or YYYY",  false, false   },
+        { "Label",        r.labelName,   "record label; empty = none",   false, false   },
         { "Artists", adding ? "" : joinArtistNames(db.getReleaseArtists(upc)), kArtistsHint, false, false },
     };
     if (!platform::showFormDialog(adding ? "New Release" : "Edit Release", fields)) return "";
@@ -147,9 +148,32 @@ std::string release(Database& db, const std::string& upc) {
         key = newKey(fields[0].value, !db.getRelease(fields[0].value).upc.empty(), "release");
         if (key.empty()) return "";
     }
-    db.upsertRelease(key, fields[1].value, fields[2].value);
-    db.setReleaseArtists(key, resolveArtistNames(db, fields[3].value));
+    // An unchanged name resolves to the same label; empty clears it; a new
+    // name finds or creates the label.
+    const int64_t labelId = resolveLabelName(db, fields[3].value);
+    db.upsertRelease(key, fields[1].value, fields[2].value, labelId);
+    db.setReleaseArtists(key, resolveArtistNames(db, fields[4].value));
     return key;
+}
+
+int64_t label(Database& db, int64_t labelId) {
+    const bool adding = labelId == 0;
+    Database::LabelRecord l = adding ? Database::LabelRecord{} : db.getLabel(labelId);
+    if (!adding && l.id == 0) return 0;
+
+    std::vector<platform::FormField> fields = {
+        { "Name", l.name, "e.g. Warp Records", true, false },
+    };
+    if (!platform::showFormDialog(adding ? "New Label" : "Edit Label", fields)) return 0;
+
+    // Renaming keeps the label's id so releases keep pointing at it; a name
+    // that already belongs to another label merges the edit into that one.
+    return db.upsertLabel(fields[0].value, adding ? 0 : labelId);
+}
+
+int64_t resolveLabelName(Database& db, const std::string& name) {
+    // Empty clears the label; otherwise create-or-find by name (any case).
+    return db.upsertLabel(trim(name));
 }
 
 bool addTrackToRelease(Database& db, const std::string& upc) {
@@ -206,6 +230,7 @@ bool track(Database& db, int trackId) {
         { "Artists",       joinArtistNames(d.recordingArtists), kArtistsHint,           false, false },
         { "Release",       d.release.name,      "existing or new name; empty = none",   false, false },
         { "Release date",  d.release.releaseDate, "YYYY-MM-DD, YYYY-MM or YYYY",        false, false },
+        { "Label",         d.release.labelName, "record label; empty = none",           false, false },
         { "Release artists", joinArtistNames(d.releaseArtists), kArtistsHint,           false, false },
     };
     if (!platform::showFormDialog("Edit Track", fields)) return false;
@@ -222,11 +247,11 @@ bool track(Database& db, int trackId) {
     std::string upc = releaseByName(db, releaseName);
     const bool created = upc.empty();
     if (created) upc = Database::generateLocalId();
-    // Credits and date describe the release this track was on; for a different
-    // existing release they would overwrite it, so they only apply otherwise.
+    // Credits, date and label describe the release this track was on; for a
+    // different existing release they would overwrite it, so they only apply otherwise.
     if (created || upc == d.release.upc) {
-        db.upsertRelease(upc, releaseName, fields[4].value);
-        db.setReleaseArtists(upc, resolveArtistNames(db, fields[5].value));
+        db.upsertRelease(upc, releaseName, fields[4].value, resolveLabelName(db, fields[5].value));
+        db.setReleaseArtists(upc, resolveArtistNames(db, fields[6].value));
     }
     if (upc != d.release.upc) db.setTrackRelease(trackId, upc);
     return true;
@@ -251,11 +276,12 @@ std::string playlistEntry(Database& db) {
         { "Version",  "", "e.g. Radio Edit, Live",          false, false },
         { "Artists",  "", kArtistsHint,                     false, false },
         { "Release",  "", "optional; existing or new name", false, false },
+        { "Label",    "", "record label; empty = none",     false, false },
         { "ISRC",     "", kIdentifierHint,                  false, false },
     };
     if (!platform::showFormDialog("New Track", fields)) return "";
 
-    const std::string isrc = newKey(fields[4].value, !db.getRecording(fields[4].value).isrc.empty(), "recording");
+    const std::string isrc = newKey(fields[5].value, !db.getRecording(fields[5].value).isrc.empty(), "recording");
     if (isrc.empty()) return "";
 
     const auto credits = resolveArtistNames(db, fields[2].value);
@@ -267,7 +293,7 @@ std::string playlistEntry(Database& db) {
         upc = releaseByName(db, fields[3].value);
         if (upc.empty()) {
             upc = Database::generateLocalId();
-            db.upsertRelease(upc, fields[3].value, "");
+            db.upsertRelease(upc, fields[3].value, "", resolveLabelName(db, fields[4].value));
             db.setReleaseArtists(upc, credits);
         }
     }

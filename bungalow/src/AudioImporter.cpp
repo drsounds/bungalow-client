@@ -165,6 +165,7 @@ static size_t parseId3v2(const Bytes& buf, AudioFileMetadata& m, std::string& su
         else if (id == "TALB" || id == "TAL") setIfEmpty(m.album, v);
         else if (id == "TSRC" || id == "TRC") setIfEmpty(m.isrc, v);
         else if (id == "TDRC" || id == "TYER" || id == "TYE") setIfEmpty(m.releaseDate, v);
+        else if (id == "TPUB" || id == "TPB") setIfEmpty(m.label, v);
         else if ((id == "TRCK" || id == "TRK") && m.trackNumber == 0) m.trackNumber = std::atoi(v.c_str());
         else if ((id == "TLEN" || id == "TLE") && m.duration == 0)    m.duration    = std::atoi(v.c_str());
     }
@@ -264,6 +265,7 @@ static void parseVorbisComments(const uint8_t* p, size_t len, AudioFileMetadata&
         else if (key == "ALBUM")       setIfEmpty(m.album, v);
         else if (key == "ISRC")        setIfEmpty(m.isrc, v);
         else if (key == "DATE")        setIfEmpty(m.releaseDate, v);
+        else if (key == "LABEL" || key == "PUBLISHER") setIfEmpty(m.label, v);
         else if (key == "TRACKNUMBER" && m.trackNumber == 0) m.trackNumber = std::atoi(v.c_str());
     }
     if (m.artists.empty()) {
@@ -423,6 +425,7 @@ static void parseMp4Moov(const Bytes& b, AudioFileMetadata& m) {
             if (!findChild(b, item.body, item.end, "name", name) || name.end < name.body + 4) continue;
             std::string key(reinterpret_cast<const char*>(&b[name.body + 4]), name.end - name.body - 4);
             if (toLower(key) == "isrc") setIfEmpty(m.isrc, mp4DataValue(b, item));
+            else if (toLower(key) == "label" || toLower(key) == "publisher") setIfEmpty(m.label, mp4DataValue(b, item));
         }
     }
 }
@@ -480,6 +483,7 @@ static void readWav(std::ifstream& f, uint64_t fileSize, AudioFileMetadata& m, s
                     else if (sub == "IART") setIfEmpty(m.artists, v);
                     else if (sub == "IPRD") setIfEmpty(m.album, v);
                     else if (sub == "ICRD") setIfEmpty(m.releaseDate, v);
+                    else if (sub == "IPUB") setIfEmpty(m.label, v);
                     else if (sub == "ITRK" && m.trackNumber == 0) m.trackNumber = std::atoi(v.c_str());
                     p += 8 + n + (n & 1);
                 }
@@ -582,6 +586,7 @@ AudioFileMetadata AudioImporter::readMetadata(const std::string& path) {
     trim(m.albumArtist);
     trim(m.isrc);
     trim(m.releaseDate);
+    trim(m.label);
     m.hasTags = !m.title.empty() || !m.artists.empty();
 
     // Filename fallback: "Artist - Title (Version).mp3"
@@ -728,6 +733,16 @@ int64_t createTrack(sqlite3* db, const AudioFileMetadata& m) {
         releaseKey = localKey(releaseArtist, m.album);
         Stmt(db, "INSERT OR IGNORE INTO releases (upc, name, release_date) VALUES (?, ?, ?)")
             .text(1, releaseKey).text(2, m.album).optText(3, m.releaseDate).exec();
+        // Attach the file's label tag to the release it did not have yet, so
+        // the label columns and the label pages fill in from imports.
+        if (!m.label.empty()) {
+            Stmt(db, "INSERT INTO labels (name) SELECT ?2"
+                     " WHERE NOT EXISTS (SELECT 1 FROM labels WHERE name = ?2 COLLATE NOCASE)")
+                .text(2, m.label).exec();
+            Stmt(db, "UPDATE releases SET label_id ="
+                     " (SELECT id FROM labels WHERE name = ?2 COLLATE NOCASE LIMIT 1)"
+                     " WHERE upc = ?1 AND label_id IS NULL").text(1, releaseKey).text(2, m.label).exec();
+        }
         if (!releaseArtist.empty()) {
             ensureArtist(db, localKey(releaseArtist), releaseArtist);
             Stmt(db, "INSERT OR IGNORE INTO release_artists (release_id, artist_id, number, is_primary)"

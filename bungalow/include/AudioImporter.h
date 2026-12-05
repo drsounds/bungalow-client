@@ -18,6 +18,7 @@ struct AudioFileMetadata {
     std::string              album;
     std::string              isrc;
     std::string              releaseDate;  // as written in the tag, e.g. "2013" or "2013-05-17"
+    std::string              label;        // record label (TPUB / LABEL / PUBLISHER tag)
     int                      trackNumber = 0;
     int                      duration    = 0; // milliseconds, 0 if unknown
     bool                     hasTags     = false; // title or artist came from embedded tags,

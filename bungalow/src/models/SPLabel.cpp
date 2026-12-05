@@ -59,6 +59,17 @@ std::optional<SPLabel> SPLabel::find(SPDBConnection& conn, int64_t id) {
     return result;
 }
 
+std::optional<SPLabel> SPLabel::findByName(SPDBConnection& conn, const std::string& name) {
+    sqlite3_stmt* stmt = conn.prepare(
+        "SELECT id, name FROM labels WHERE name = ? COLLATE NOCASE LIMIT 1");
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    std::optional<SPLabel> result;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        result = fromStatement(stmt);
+    sqlite3_finalize(stmt);
+    return result;
+}
+
 std::vector<SPLabel> SPLabel::findAll(SPDBConnection& conn) {
     sqlite3_stmt* stmt = conn.prepare("SELECT id, name FROM labels ORDER BY name");
     std::vector<SPLabel> result;
