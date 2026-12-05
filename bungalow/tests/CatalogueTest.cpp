@@ -5,8 +5,10 @@
 // the real MusicBrainz.
 
 #include "Database.h"
+#include "app/catalogue/CatalogueCache.h"
 #include "app/catalogue/CatalogueEntities.h"
 #include "app/catalogue/CatalogueLibrary.h"
+#include "app/catalogue/CatalogueLookup.h"
 #include "app/catalogue/CatalogueSearchProvider.h"
 #include "app/catalogue/CatalogueUri.h"
 #include "app/library/MusicEntityRepository.h"
@@ -16,6 +18,7 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -310,6 +313,140 @@ void testLibrary() {
     fs::remove(path, ec);
 }
 
+/// A directory for .bnk files, emptied before and after.
+struct TempDir {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / "bungalow-cache-test";
+    TempDir() { clear(); }
+    ~TempDir() { clear(); }
+    void clear() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+    std::string str(const char* name) const { return (path / name).generic_string(); }
+};
+
+void testStore() {
+    TempDir dir;
+    {
+        SPBnkStore store;
+        store.setDirectory(dir.str("store"));
+        store.put("musik:upc:A", {{"name", "upper"}});
+        store.put("musik:upc:a", {{"name", "lower"}});
+        const std::filesystem::path path = std::filesystem::u8path(store.filePath("musik:upc:A"));
+        check(path.extension() == ".bnk" && std::filesystem::exists(path), "values are written as .bnk files");
+    }
+    SPBnkStore store;
+    store.setDirectory(dir.str("store"));
+    const auto upper = store.get("musik:upc:A");
+    check(upper && upper->value("name", "") == "upper" &&
+              store.get("musik:upc:a")->value("name", "") == "lower",
+          "values survive the process, keys differing in case included");
+    store.put("broken", {{"v", 1}});
+    std::ofstream(std::filesystem::u8path(store.filePath("broken")), std::ios::trunc) << "{\"v\":1}";
+    store.setDirectory(dir.str("store"));
+    check(!store.get("broken") && !store.get("absent"), "an unreadable file is a miss");
+    store.trim(1);
+    std::size_t left = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir.path / "store")) {
+        (void)entry;
+        ++left;
+    }
+    check(left == 1, "trimming keeps only so many files");
+}
+
+void testViewCacheAndRegistry() {
+    TempDir dir;
+    FakeWeb web;
+    web.response.body = R"({"artists":[{"id":"a1","name":"Bowie","isnis":["0000000114448576"]}],
+        "releases":[{"id":"l1","title":"Low","barcode":"0123","date":"1977",
+                     "artist-credit":[{"name":"David Bowie"}]},{"id":"l2","title":"No barcode"}]})";
+    musicbrainz::MusicBrainzService service("", web.transport(), std::chrono::milliseconds(0));
+    const auto installed = [&service] { return std::vector<service::MusicCatalogueService*>{&service}; };
+    std::deque<std::function<void()>> background;
+    const auto later = [&background](std::function<void()> task) { background.push_back(std::move(task)); };
+    const auto runBackground = [&background] {
+        while (!background.empty()) {
+            auto task = std::move(background.front());
+            background.pop_front();
+            task();
+        }
+    };
+    const CatalogueUri pageUri{"musicbrainz", Kind::Recordings, "heroes", "", ""};
+
+    {
+        SPBnkStore views;
+        views.setDirectory(dir.str("views"));
+        catalogue::EntityRegistry registry;
+        registry.setDirectory(dir.str("entities"));
+        CatalogueSearchProvider provider(installed, later, service::inlineExecutor(), nullptr, &views,
+                                         &registry);
+        provider.search("bowie");
+        runBackground();
+        const auto hits = provider.search("bowie");
+        check(hits.size() == 3 && hits[0].entityUri == "musik:isni:0000000114448576" &&
+                  hits[1].entityUri == "musik:upc:0123" && hits[2].entityUri.empty(),
+              "hits are dragged as their musik: URI");
+
+        catalogue::CatalogueResults page;
+        page.recordings.push_back({"r1", "GBAYE7700001", "Heroes", "David Bowie", 371000, {"David Bowie"}});
+        catalogue::storePage(views, pageUri, page);
+        registry.record("musicbrainz", page);
+    }
+
+    // A new session, with the catalogue out of reach.
+    web.response = {0, "", "offline"};
+    SPBnkStore views;
+    views.setDirectory(dir.str("views"));
+    catalogue::EntityRegistry registry;
+    registry.setDirectory(dir.str("entities"));
+    CatalogueSearchProvider provider(installed, later, service::inlineExecutor(), nullptr, &views, &registry);
+    auto hits = provider.search("bowie");
+    check(hits.size() == 3 && hits[0].title == "Bowie" && background.size() == 1,
+          "earlier hits show at once while they are asked for anew");
+    runBackground();
+    hits = provider.search("bowie");
+    check(hits.size() == 4 && hits[0].title == "Bowie" && hits[3].title == "MusicBrainz is unavailable",
+          "a failure keeps the earlier hits");
+
+    const auto page = catalogue::loadPage(views, pageUri);
+    check(page && page->recordings.size() == 1 && page->recordings[0].durationMs == 371000 &&
+              page->recordings[0].artists.size() == 1,
+          "a page is remembered");
+    check(!catalogue::loadPage(views, {"musicbrainz", Kind::Recordings, "other", "", ""}),
+          "another page is not");
+
+    const auto release = registry.find("musik:upc:0123");
+    check(release && release->name == "Low" && release->artists == "David Bowie", "releases are registered");
+    if (!release) return;
+    const catalogue::RegisteredEntity row("musik:upc:0123", *release);
+    check(row.text(MusicColumn::Name) == "Low" && row.text(MusicColumn::Artists) == "David Bowie" &&
+              row.text(MusicColumn::Date) == "1977" && row.isrc().empty() &&
+              row.pageUri() == "bungalow:catalog:musicbrainz:recordings?release=l1",
+          "a registered release is shown in full");
+    const auto recording = registry.find("musik:isrc:GBAYE7700001");
+    check(recording && catalogue::RegisteredEntity("bungalow:isrc:GBAYE7700001", *recording).isrc() ==
+                           "GBAYE7700001",
+          "a registered recording is resolvable by ISRC");
+    registry.record("musicbrainz", service::MusicCatalogueService::Release{"l1", "0123", "Low", "", "", ""});
+    check(registry.find("musik:upc:0123")->releaseDate == "1977", "a barer answer blanks nothing");
+
+    int found = 0;
+    catalogue::CatalogueLookup lookup(installed, later, service::inlineExecutor(), registry);
+    const std::vector<std::string> wanted{"musik:upc:5099749994324", "musik:isrc:USABC1234567",
+                                          "https://example.com"};
+    lookup.request(wanted, [&found] { ++found; });
+    lookup.request(wanted, [&found] { ++found; });
+    check(background.size() == 1, "lookups go one at a time");
+    runBackground();
+    check(found == 0 && !registry.find(wanted[0]), "an unreachable catalogue records nothing");
+    web.response = {200, R"({"releases":[{"id":"l9","title":"Found","barcode":"5099749994324"}]})", ""};
+    lookup.request(wanted, [&found] { ++found; });
+    runBackground();
+    check(found == 1 && registry.find(wanted[0]) && registry.find(wanted[0])->name == "Found",
+          "a lookup is recorded");
+    const std::size_t asked = web.urls.size();
+    lookup.request({wanted[1]}, nullptr);
+    runBackground();
+    check(web.urls.size() == asked, "what no catalogue knows is not asked again");
+}
+
 void testLive() {
     musicbrainz::MusicBrainzService service;
     try {
@@ -337,6 +474,8 @@ int main(int argc, char** argv) {
     testSearchProvider();
     testSeveralProviders();
     testLibrary();
+    testStore();
+    testViewCacheAndRegistry();
     if (argc > 1 && std::string(argv[1]) == "--live") testLive();
     if (failures) return 1;
     std::cout << "catalogue tests passed\n";

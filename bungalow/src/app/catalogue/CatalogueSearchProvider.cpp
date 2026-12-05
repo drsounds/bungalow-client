@@ -1,5 +1,6 @@
 #include "app/catalogue/CatalogueSearchProvider.h"
 
+#include "app/catalogue/CatalogueCache.h"
 #include "app/catalogue/CatalogueUri.h"
 
 #include <chrono>
@@ -19,6 +20,8 @@ constexpr int kLimit = 6;
 constexpr std::size_t kCacheSize = 32;
 // How long a failed query is answered from the cache before it is retried.
 constexpr std::chrono::seconds kRetryAfter{30};
+// How long an answer is shown without asking for it anew.
+constexpr std::chrono::seconds kFreshFor{60};
 
 std::string pageUri(const std::string& serviceId, catalogue::Kind kind, const std::string& query,
                     const std::string& artist = {}, const std::string& release = {}) {
@@ -26,22 +29,27 @@ std::string pageUri(const std::string& serviceId, catalogue::Kind kind, const st
 }
 
 // Runs off the UI thread.
-void collect(service::MusicCatalogueService& source, const std::string& query, Results& out) {
+void collect(service::MusicCatalogueService& source, const std::string& query,
+             catalogue::EntityRegistry* registry, Results& out) {
     const std::string id = source.getId();
     const std::string name = source.getName();
     int count = 0;
     for (const auto& artist : source.searchArtists(query)) {
-        if (artist.id.empty()) continue;
-        if (count++ >= kLimit) break;
+        if (registry) registry->record(id, artist);
+        if (artist.id.empty() || count >= kLimit) continue;
+        ++count;
         out.push_back({search::EntityKind::Artist, artist.name, name,
-                       pageUri(id, catalogue::Kind::Releases, {}, artist.id), name});
+                       pageUri(id, catalogue::Kind::Releases, {}, artist.id), name,
+                       catalogue::artistUri(artist.isni)});
     }
     count = 0;
     for (const auto& release : source.searchReleases(query)) {
-        if (release.id.empty()) continue;
-        if (count++ >= kLimit) break;
+        if (registry) registry->record(id, release);
+        if (release.id.empty() || count >= kLimit) continue;
+        ++count;
         out.push_back({search::EntityKind::Release, release.title, release.artist,
-                       pageUri(id, catalogue::Kind::Recordings, {}, {}, release.id), name});
+                       pageUri(id, catalogue::Kind::Recordings, {}, {}, release.id), name,
+                       catalogue::releaseUri(release.upc)});
     }
 }
 
@@ -53,7 +61,8 @@ struct CatalogueSearchProvider::State {
         bool pending = true;
         bool failed = false;
         Clock::time_point finished;
-        Results results;
+        Results hits; // the latest known, which may be older than the question
+        std::string error;
     };
     /// Query, then catalogue id.
     std::map<std::string, std::map<std::string, Answer>> cache;
@@ -61,10 +70,13 @@ struct CatalogueSearchProvider::State {
 };
 
 CatalogueSearchProvider::CatalogueSearchProvider(Catalogues catalogues, service::Executor background,
-                                                 service::Executor ui, std::function<void()> changed)
+                                                 service::Executor ui, std::function<void()> changed,
+                                                 SPBnkStore* cache, catalogue::EntityRegistry* registry)
     : m_catalogues(std::move(catalogues)),
       m_background(std::move(background)),
       m_ui(std::move(ui)),
+      m_cache(cache),
+      m_registry(registry),
       m_state(std::make_shared<State>()) {
     m_state->changed = std::move(changed);
 }
@@ -85,14 +97,17 @@ std::vector<search::SearchResult> CatalogueSearchProvider::search(const std::str
         auto& answers = m_state->cache[wanted];
         for (auto* source : catalogues) {
             const auto found = answers.find(source->getId());
-            const bool stale = found != answers.end() && !found->second.pending && found->second.failed &&
-                               Clock::now() - found->second.finished >= kRetryAfter;
-            if (found != answers.end() && !stale) continue;
-            State::Answer waiting;
-            waiting.results.push_back({search::EntityKind::Other, "Searching " + source->getName() + "...", "",
-                                       pageUri(source->getId(), catalogue::Kind::Artists, wanted),
-                                       source->getName()});
-            answers[source->getId()] = std::move(waiting);
+            if (found != answers.end()) {
+                State::Answer& known = found->second;
+                if (known.pending || Clock::now() - known.finished < (known.failed ? kRetryAfter : kFreshFor))
+                    continue;
+                known.pending = true;
+            } else {
+                State::Answer& waiting = answers[source->getId()];
+                if (m_cache)
+                    if (auto earlier = catalogue::loadHits(*m_cache, source->getId(), wanted))
+                        waiting.hits = std::move(*earlier);
+            }
             toAsk.push_back(source);
         }
     }
@@ -101,23 +116,27 @@ std::vector<search::SearchResult> CatalogueSearchProvider::search(const std::str
     for (auto* source : toAsk) {
         const std::weak_ptr<State> weak = m_state;
         const service::Executor ui = m_ui;
-        m_background([source, wanted, weak, ui] {
+        SPBnkStore* cache = m_cache;
+        catalogue::EntityRegistry* registry = m_registry;
+        m_background([source, wanted, weak, ui, cache, registry] {
             State::Answer answer;
             answer.pending = false;
             const std::string id = source->getId();
             try {
-                collect(*source, wanted, answer.results);
+                collect(*source, wanted, registry, answer.hits);
+                if (cache) catalogue::storeHits(*cache, id, wanted, answer.hits);
             } catch (const std::exception& error) {
                 answer.failed = true;
-                answer.results.push_back({search::EntityKind::Other, source->getName() + " is unavailable",
-                                          error.what(), pageUri(id, catalogue::Kind::Artists, wanted),
-                                          source->getName()});
+                answer.error = error.what();
             }
             ui([weak, wanted, id, answer]() mutable {
                 const auto state = weak.lock();
                 if (!state) return;
                 answer.finished = Clock::now();
-                state->cache[wanted][id] = std::move(answer);
+                State::Answer& slot = state->cache[wanted][id];
+                // A failure doesn't take away what is already shown.
+                if (answer.failed && !slot.hits.empty()) answer.hits = std::move(slot.hits);
+                slot = std::move(answer);
                 if (state->changed) state->changed();
             });
         });
@@ -128,8 +147,16 @@ std::vector<search::SearchResult> CatalogueSearchProvider::search(const std::str
     const auto& answers = m_state->cache[wanted];
     for (auto* source : catalogues) {
         const auto found = answers.find(source->getId());
-        if (found != answers.end())
-            results.insert(results.end(), found->second.results.begin(), found->second.results.end());
+        if (found == answers.end()) continue;
+        const State::Answer& answer = found->second;
+        results.insert(results.end(), answer.hits.begin(), answer.hits.end());
+        const auto note = [&](const std::string& title, const std::string& detail) {
+            results.push_back({search::EntityKind::Other, title, detail,
+                               pageUri(source->getId(), catalogue::Kind::Artists, wanted),
+                               source->getName()});
+        };
+        if (answer.pending && answer.hits.empty()) note("Searching " + source->getName() + "...", "");
+        else if (!answer.pending && answer.failed) note(source->getName() + " is unavailable", answer.error);
     }
     return results;
 }

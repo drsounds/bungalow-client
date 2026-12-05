@@ -1,11 +1,10 @@
 #include "SPUriStore.h"
 
+#include "SPBnkStore.h"
+
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -14,45 +13,9 @@ namespace space {
 
 namespace {
 
-// Longest cache file name before falling back to a hashed name; keeps paths
-// well inside the Windows MAX_PATH limit.
-constexpr size_t kMaxFileNameLength = 120;
-
 int64_t systemNow() {
 	using namespace std::chrono;
 	return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-}
-
-uint64_t fnv1a(const std::string &text) {
-	uint64_t hash = 14695981039346656037ull;
-	for (unsigned char c : text) {
-		hash ^= c;
-		hash *= 1099511628211ull;
-	}
-	return hash;
-}
-
-// Reversible, filesystem-safe encoding: bungalow:artist:1 -> bungalow%3Aartist%3A1
-std::string encodeFileName(const std::string &uri) {
-	static const char *hex = "0123456789ABCDEF";
-	std::string out;
-	for (unsigned char c : uri) {
-		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-			c == '-' || c == '_' || c == '.') {
-			out.push_back(static_cast<char>(c));
-		} else {
-			out.push_back('%');
-			out.push_back(hex[c >> 4]);
-			out.push_back(hex[c & 0x0F]);
-		}
-	}
-	if (out.size() > kMaxFileNameLength) {
-		char suffix[17];
-		std::snprintf(suffix, sizeof(suffix), "%016llx",
-					  static_cast<unsigned long long>(fnv1a(uri)));
-		out = out.substr(0, kMaxFileNameLength - 17) + "~" + suffix;
-	}
-	return out + ".json";
 }
 
 } // namespace
@@ -317,25 +280,21 @@ void SPUriStore::reset() {
 std::string SPUriStore::cacheFilePath(const std::string &uri) const {
 	if (m_directory.empty())
 		return "";
-	return (fs::u8path(m_directory) / fs::u8path(encodeFileName(uri))).u8string();
+	return (fs::u8path(m_directory) / fs::u8path(bnk::fileName(uri))).u8string();
 }
 
 void SPUriStore::hydrate(const std::string &uri) {
 	const std::string path = cacheFilePath(uri);
 	if (path.empty())
 		return;
-	std::ifstream file(fs::u8path(path), std::ios::binary);
-	if (!file)
+	const auto document = bnk::read(path);
+	// Hashed file names can collide; only accept the entity it was written for.
+	if (!document || !document->contains("uri") || document->at("uri") != uri ||
+		!document->contains("data"))
 		return;
 	try {
-		std::ostringstream source;
-		source << file.rdbuf();
-		nlohmann::json document = nlohmann::json::parse(source.str());
-		// Hashed file names can collide; only accept the entity it was written for.
-		if (!document.is_object() || document.value("uri", "") != uri || !document.contains("data"))
-			return;
-		SPUriAction action{SPUriAction::Type::Hydrate, uri, document.at("data")};
-		action.timestamp = document.value("updatedAt", int64_t{0});
+		SPUriAction action{SPUriAction::Type::Hydrate, uri, document->at("data")};
+		action.timestamp = document->value("updatedAt", int64_t{0});
 		dispatch(std::move(action));
 	} catch (const std::exception &) {
 		// A corrupt cache file is just a cache miss.
@@ -346,28 +305,7 @@ void SPUriStore::persist(const std::string &uri, const SPUriEntry &entry) const 
 	const std::string path = cacheFilePath(uri);
 	if (path.empty() || !entry.hasData())
 		return;
-	nlohmann::json document = {
-		{"uri", uri},
-		{"updatedAt", entry.updatedAt},
-		{"data", entry.data},
-	};
-	// Write to a temporary file and rename it so a crash never leaves a
-	// half-written cache file behind.
-	const fs::path target = fs::u8path(path);
-	fs::path temporary = target;
-	temporary += ".tmp";
-	{
-		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-		if (!file)
-			return;
-		file << document.dump();
-		if (!file)
-			return;
-	}
-	std::error_code error;
-	fs::rename(temporary, target, error);
-	if (error)
-		fs::remove(temporary, error);
+	bnk::write(path, {{"uri", uri}, {"updatedAt", entry.updatedAt}, {"data", entry.data}});
 }
 
 void SPUriStore::removeCacheFile(const std::string &uri) const {

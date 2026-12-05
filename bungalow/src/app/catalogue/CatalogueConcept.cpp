@@ -1,6 +1,7 @@
 #include "app/catalogue/CatalogueConcept.h"
 
 #include "app/AppContext.h"
+#include "app/Caches.h"
 #include "app/catalogue/CatalogueSearchProvider.h"
 #include "app/catalogue/CatalogueViews.h"
 #include "concept/ConceptContext.h"
@@ -61,7 +62,8 @@ void CatalogueConcept::onActivate(concepts::ConceptContext& ctx) {
 
     search::SearchManager& searches = ctx.searchManager();
     ctx.registerSearchProvider(std::make_unique<CatalogueSearchProvider>(
-        &installedCatalogues, background, ui, [&searches] { searches.notifyChanged(); }));
+        &installedCatalogues, background, ui, [&searches] { searches.notifyChanged(); },
+        &viewCache(), &entityRegistry()));
 }
 
 } // namespace app

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "app/catalogue/CatalogueLookup.h"
 #include "app/library/MusicBrowseView.h"
 
+#include <memory>
 #include <string>
 
 class Database;
@@ -13,7 +15,9 @@ namespace app {
 /// (RFC-0001). A link with an embedded body shows the playlist it carries;
 /// a hosted link shows the user's own playlist with that id from the
 /// database. Each stored URI is listed as a PlaylistItemRow around the entity
-/// it refers to; rows are playable when that entity is.
+/// it refers to: the library's, else what the entity registry has from the
+/// catalogues. A musik: URI neither knows is looked up in the catalogues and
+/// filled in when they answer. Rows are playable when their entity is.
 class PlaylistView : public views::MusicBrowseView {
 public:
     PlaylistView(SPElement* parent, Database* db);
@@ -36,6 +40,8 @@ protected:
 
 private:
     std::string m_uri;
+    // Destroyed with the view, so its callback never outlives it.
+    std::unique_ptr<catalogue::CatalogueLookup> m_lookup;
 };
 
 } // namespace app

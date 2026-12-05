@@ -1,6 +1,8 @@
 #include "app/catalogue/CatalogueViews.h"
 
 #include "app/AppContext.h"
+#include "app/Caches.h"
+#include "app/catalogue/CatalogueCache.h"
 #include "app/catalogue/CatalogueEntities.h"
 #include "app/library/MusicEntityRepository.h"
 #include "service/ServiceManager.h"
@@ -61,7 +63,9 @@ void CatalogueView::navigate(const std::string& uri) {
     const auto parsed = CatalogueUri::parse(uri);
     if (!parsed) return;
     m_uri = *parsed;
-    m_results = {};
+    auto earlier = loadPage(viewCache(), m_uri);
+    m_earlier = earlier.has_value();
+    m_results = earlier ? std::move(*earlier) : CatalogueResults();
     m_error.clear();
     m_state = State::Idle;
     m_latest->store(++m_sequence); // abandons the previous page's fetch
@@ -95,13 +99,19 @@ void CatalogueView::fetch() {
         std::string error;
         try {
             *results = fetchPage(*source, uri);
+            entityRegistry().record(uri.serviceId, *results);
+            storePage(viewCache(), uri, *results);
         } catch (const std::exception& failure) {
             error = failure.what();
         }
         ui([this, sequence, latest, results, error] {
             // Checked on the UI thread, where the view lives and dies.
             if (latest->load() != sequence) return;
-            m_results = std::move(*results);
+            // A failed fetch leaves an earlier answer on screen.
+            if (error.empty()) {
+                m_results = std::move(*results);
+                m_earlier = false;
+            }
             m_error = error;
             m_state = error.empty() ? State::Loaded : State::Failed;
             refresh();
@@ -110,8 +120,8 @@ void CatalogueView::fetch() {
 }
 
 std::string CatalogueView::status(const std::string& catalogueName) const {
-    if (m_state == State::Loading) return catalogueName + " - loading...";
-    if (m_state == State::Failed) return m_error;
+    if (m_state == State::Loading) return catalogueName + (m_earlier ? " - updating..." : " - loading...");
+    if (m_state == State::Failed) return m_earlier ? m_error + " - showing earlier results" : m_error;
 
     const bool browsing = (m_kind == Kind::Releases && !m_uri.artist.empty()) ||
                           (m_kind == Kind::Recordings && !m_uri.release.empty());
