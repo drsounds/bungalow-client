@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace space {
 namespace service {
@@ -12,9 +13,11 @@ struct HttpResponse {
 };
 
 /// Blocking GET of an http(s) URL, following redirects, for use on worker
-/// threads. Uses WinHTTP on Windows and the system's curl elsewhere.
+/// threads. Uses WinHTTP on Windows and the system's curl elsewhere. headers
+/// are further request headers, each a whole "Name: value" line.
 HttpResponse httpGet(const std::string& url, const std::string& userAgent,
-                     const std::string& accept, int timeoutSeconds = 15);
+                     const std::string& accept, int timeoutSeconds = 15,
+                     const std::vector<std::string>& headers = {});
 
 } // namespace service
 } // namespace space

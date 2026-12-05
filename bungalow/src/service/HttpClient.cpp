@@ -9,6 +9,7 @@
 #else
 #include <cstdlib>
 #include <spawn.h>
+#include <vector>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
@@ -50,7 +51,8 @@ HttpResponse failed(const char* step) {
 #ifdef _WIN32
 
 HttpResponse httpGet(const std::string& url, const std::string& userAgent,
-                     const std::string& accept, int timeoutSeconds) {
+                     const std::string& accept, int timeoutSeconds,
+                     const std::vector<std::string>& headers) {
     const std::wstring wurl = widen(url);
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
@@ -80,6 +82,10 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
 
     const std::wstring header = widen("Accept: " + accept);
     WinHttpAddRequestHeaders(request.h, header.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+    for (const auto& line : headers) {
+        const std::wstring extra = widen(line);
+        WinHttpAddRequestHeaders(request.h, extra.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+    }
     if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.h, nullptr))
         return failed("The request");
@@ -110,7 +116,8 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
 #else
 
 HttpResponse httpGet(const std::string& url, const std::string& userAgent,
-                     const std::string& accept, int timeoutSeconds) {
+                     const std::string& accept, int timeoutSeconds,
+                     const std::vector<std::string>& headers) {
     HttpResponse response;
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
         response.error = "Not an http(s) URL";
@@ -120,9 +127,13 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
     // Arguments are passed to curl as they are: no shell is involved.
     const std::string timeout = std::to_string(timeoutSeconds);
     const std::string header = "Accept: " + accept;
-    const char* const argv[] = {"curl", "-sS", "-L", "--max-time", timeout.c_str(),
-                                "-A", userAgent.c_str(), "-H", header.c_str(),
-                                "-w", "\n%{http_code}", "--", url.c_str(), nullptr};
+    std::vector<const char*> argv = {"curl", "-sS", "-L", "--max-time", timeout.c_str(),
+                                     "-A", userAgent.c_str(), "-H", header.c_str()};
+    for (const auto& line : headers) {
+        argv.push_back("-H");
+        argv.push_back(line.c_str());
+    }
+    argv.insert(argv.end(), {"-w", "\n%{http_code}", "--", url.c_str(), nullptr});
 
     int fds[2];
     if (pipe(fds) != 0) {
@@ -136,7 +147,7 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
     posix_spawn_file_actions_addclose(&actions, fds[1]);
     pid_t child = 0;
     const int spawned = posix_spawnp(&child, "curl", &actions, nullptr,
-                                     const_cast<char* const*>(argv), environ);
+                                     const_cast<char* const*>(argv.data()), environ);
     posix_spawn_file_actions_destroy(&actions);
     close(fds[1]);
     if (spawned != 0) {

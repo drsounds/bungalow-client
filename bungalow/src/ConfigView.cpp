@@ -328,6 +328,14 @@ ConfigView::ConfigView(SPElement *parent) : SPViewElement(parent) {
     m_musicBrainzContactInput->setHeight(28);
     this->appendChild(m_musicBrainzContactInput);
 
+    // ── YouTube section ────────────────────────────────────────────────────
+    makeLabel(this, "YouTube Data API Key (optional, searches YouTube through the API)", 20);
+
+    m_youTubeApiKeyInput = new SPInputElement(this);
+    m_youTubeApiKeyInput->setId("youTubeApiKeyInput");
+    m_youTubeApiKeyInput->setHeight(28);
+    this->appendChild(m_youTubeApiKeyInput);
+
     loadSettings();
 }
 
@@ -396,6 +404,20 @@ string ConfigView::getMusicBrainzContact() {
             nlohmann::json obj = nlohmann::json::parse(ss.str());
             if (obj.contains("musicBrainzContact") && obj.at("musicBrainzContact").is_string())
                 return obj.at("musicBrainzContact").get<string>();
+        } catch (...) {}
+    }
+    return "";
+}
+
+string ConfigView::getYouTubeApiKey() {
+    std::ifstream file(getSettingsPath());
+    if (file.is_open()) {
+        std::ostringstream ss;
+        ss << file.rdbuf();
+        try {
+            nlohmann::json obj = nlohmann::json::parse(ss.str());
+            if (obj.contains("youTubeApiKey") && obj.at("youTubeApiKey").is_string())
+                return obj.at("youTubeApiKey").get<string>();
         } catch (...) {}
     }
     return "";
@@ -526,6 +548,8 @@ void ConfigView::loadSettings() {
         m_federatedHandleInput->setValue(getFederatedHandle());
     if (m_musicBrainzContactInput)
         m_musicBrainzContactInput->setValue(getMusicBrainzContact());
+    if (m_youTubeApiKeyInput)
+        m_youTubeApiKeyInput->setValue(getYouTubeApiKey());
 }
 
 void ConfigView::saveSettings() {
@@ -567,6 +591,8 @@ void ConfigView::saveSettings() {
         obj["federatedHandle"] = m_federatedHandleInput->getValue();
     if (m_musicBrainzContactInput)
         obj["musicBrainzContact"] = m_musicBrainzContactInput->getValue();
+    if (m_youTubeApiKeyInput)
+        obj["youTubeApiKey"] = m_youTubeApiKeyInput->getValue();
 
     std::ofstream file(getSettingsPath());
     if (file.is_open()) {

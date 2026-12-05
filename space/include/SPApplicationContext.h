@@ -6,6 +6,8 @@
 #include <string>
 
 namespace space {
+    class SPMediaView;
+
     class SPApplicationContext {
     public:
         virtual ~SPApplicationContext() = default;
@@ -22,6 +24,8 @@ namespace space {
         /// URI one of the media services accepts.
         virtual bool canPlayUri(const std::string& /*uri*/) const { return false; }
         virtual void playUri(const std::string& /*uri*/) {}
+        /// The native view of what is playing, such as a video, or nullptr.
+        virtual SPMediaView* getMediaView() { return nullptr; }
 
         static SPApplicationContext* current() { return currentContext; }
         static void setCurrent(SPApplicationContext* context) {
