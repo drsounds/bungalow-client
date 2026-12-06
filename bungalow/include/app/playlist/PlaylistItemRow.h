@@ -57,15 +57,18 @@ public:
     /**
      * @p isrc, when the URI names a recording, and @p byMetadata, when the
      * name and artists describe a track other services can be searched for.
+     * @p playUri is set when the URI is itself something a service plays,
+     * such as a YouTube link.
      */
     UnresolvedEntity(std::string uri, std::string name, std::string artists = {},
-                     std::string isrc = {}, bool byMetadata = false);
+                     std::string isrc = {}, bool byMetadata = false, std::string playUri = {});
 
     std::string id() const override { return m_uri; }
     std::string uri() const override { return m_uri; }
     std::string name() const override { return m_name; }
     std::string artistNames() const override { return m_artists; }
     std::string isrc() const override { return m_isrc; }
+    std::string playUri() const override { return m_playUri; }
     bool        isResolvable() const override { return !m_isrc.empty() || m_byMetadata; }
 
 private:
@@ -74,6 +77,7 @@ private:
     std::string m_uri;
     std::string m_name;
     std::string m_artists;
+    std::string m_playUri;
 };
 
 } // namespace app

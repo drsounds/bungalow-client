@@ -107,6 +107,15 @@ void testParsing() {
         "{\"id\":{\"channelId\":\"x\"}}]}");
     check(api.size() == 1 && api[0].title == "It's", "API results");
     check(isVideoId("dQw4w9WgXcQ") && !isVideoId("two words!!"), "video ids");
+
+    check(videoUrl(kFirst) == "https://www.youtube.com/watch?v=aaaaaaaaaaa", "the regular link");
+    for (const char* link : {"https://www.youtube.com/watch?v=aaaaaaaaaaa", "http://youtube.com/watch?feature=x&v=aaaaaaaaaaa&t=3",
+                             "https://music.youtube.com/watch?v=aaaaaaaaaaa&list=PL1", "https://youtu.be/aaaaaaaaaaa?t=5",
+                             "https://www.youtube.com/shorts/aaaaaaaaaaa"})
+        check(videoIdFromUrl(link) == kFirst, link);
+    for (const char* other : {"https://example.com/watch?v=aaaaaaaaaaa", "https://www.youtube.com/watch?v=short",
+                              "https://www.youtube.com/", "bungalow:youtube:aaaaaaaaaaa", "plain text"})
+        check(videoIdFromUrl(other).empty(), other);
 }
 
 void testResolution() {

@@ -7,6 +7,7 @@
 #include "SPEventArgs.h"   // SPKeyEventArgs
 #include "SPPlaybackEventArgs.h"  // SPTableRowEventArgs
 #include "SPApplicationContext.h"
+#include "Space.h"
 #include "SPImage.h"
 
 #include <algorithm>
@@ -600,6 +601,58 @@ namespace space {
     }
 
     // ── Keyboard ──────────────────────────────────────────────────────────────
+    // ── Clipboard ─────────────────────────────────────────────────────────────
+    namespace {
+    SPGraphicsContext *graphicsOf(SPElement *element) {
+        Space *space = element->getSpace();
+        return space ? space->getGraphicsContext() : nullptr;
+    }
+    }
+
+    bool SPTableElement::copySelectedRows() {
+        if (!dataSource) return false;
+        pruneSelection();
+        SPGraphicsContext *graphics = graphicsOf(this);
+        if (!graphics) return false;
+        SPDataTransfer data;
+        data.uris = dataSource->getDragUris(getSelectedRows());
+        return !data.empty() && graphics->setClipboard(data);
+    }
+
+    bool SPTableElement::cutSelectedRows() {
+        if (!m_remove || !copySelectedRows()) return false;
+        return deleteSelectedRows();
+    }
+
+    bool SPTableElement::canPaste() {
+        SPGraphicsContext *graphics = graphicsOf(this);
+        if (!graphics || !m_dropFilter || !m_dropHandler) return false;
+        SPDragData data;
+        if (!graphics->getClipboard(data) || data.empty()) return false;
+        return m_dropFilter(data);
+    }
+
+    bool SPTableElement::pasteFromClipboard() {
+        SPGraphicsContext *graphics = graphicsOf(this);
+        if (!graphics || !dataSource || !m_dropFilter || !m_dropHandler) return false;
+        SPDragData data;   // no source: the rows are added as copies
+        if (!graphics->getClipboard(data) || data.empty() || !m_dropFilter(data)) return false;
+
+        pruneSelection();
+        const int before = dataSource->getRowCount();
+        const int index = m_selectedRows.empty() ? before : *m_selectedRows.rbegin() + 1;
+        if (!m_dropHandler(data, index)) return false;
+
+        // Land on what came in, when the table already shows it.
+        const int count = static_cast<int>(data.uris.size());
+        if (dataSource->getRowCount() >= before + count) {
+            std::vector<int> pasted;
+            for (int i = 0; i < count; ++i) pasted.push_back(index + i);
+            setSelectedRows(pasted);
+        }
+        return true;
+    }
+
     bool SPTableElement::isOnScreen() {
         for (SPElement *e = this; e; e = e->getParentElement())
             if (!e->isVisible()) return false;
@@ -615,6 +668,9 @@ namespace space {
 
         if (cmd && code == SPKeyEventArgs::KeyZ && !shift) return undo();
         if (cmd && code == SPKeyEventArgs::KeyA) { selectAll(); return true; }
+        if (cmd && !shift && code == SPKeyEventArgs::KeyC) return copySelectedRows();
+        if (cmd && !shift && code == SPKeyEventArgs::KeyX) return cutSelectedRows();
+        if (cmd && !shift && code == SPKeyEventArgs::KeyV) return pasteFromClipboard();
         if (code == SPKeyEventArgs::KeyDelete && !cmd) return deleteSelectedRows();
         if (rowCnt == 0) return false;
 

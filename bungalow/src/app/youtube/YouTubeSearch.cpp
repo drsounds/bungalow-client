@@ -99,6 +99,45 @@ bool isVideoId(const std::string& value) {
     return true;
 }
 
+std::string videoUrl(const std::string& id) {
+    return "https://www.youtube.com/watch?v=" + id;
+}
+
+std::string videoIdFromUrl(const std::string& text) {
+    // Scheme and host, then what is after them.
+    std::string rest = text;
+    for (const char* scheme : {"https://", "http://"})
+        if (rest.rfind(scheme, 0) == 0) { rest = rest.substr(std::string(scheme).size()); break; }
+    const auto slash = rest.find('/');
+    if (slash == std::string::npos) return {};
+    std::string host = rest.substr(0, slash);
+    for (char& ch : host) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const std::string path = rest.substr(slash);
+
+    // The id runs to the next character that cannot be part of one.
+    const auto idAt = [](const std::string& value, std::size_t from) -> std::string {
+        const std::string id = value.substr(from, 11);
+        if (!isVideoId(id)) return {};
+        const std::size_t end = from + 11;
+        if (end < value.size() && (std::isalnum(static_cast<unsigned char>(value[end])) || value[end] == '_' || value[end] == '-'))
+            return {};
+        return id;
+    };
+    if (host == "youtu.be" || host == "www.youtu.be")
+        return idAt(path, 1);
+    if (host != "youtube.com" && host != "www.youtube.com" && host != "m.youtube.com" &&
+        host != "music.youtube.com")
+        return {};
+    for (const char* prefix : {"/shorts/", "/embed/", "/live/"})
+        if (path.rfind(prefix, 0) == 0) return idAt(path, std::string(prefix).size());
+    if (path.rfind("/watch", 0) != 0) return {};
+    for (const char* key : {"?v=", "&v="}) {
+        const auto at = path.find(key);
+        if (at != std::string::npos) return idAt(path, at + 3);
+    }
+    return {};
+}
+
 std::vector<Video> parseResultsPage(const std::string& html) {
     static const std::string kRenderer = "\"videoRenderer\":";
     static const std::string kLockup = "\"lockupViewModel\":";

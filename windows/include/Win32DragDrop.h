@@ -5,6 +5,7 @@
 namespace space
 {
     struct SPDragData;
+    struct SPDataTransfer;
 
     // OLE drag and drop for a Space window. The window is both the source of
     // drags started by SPDragDrop::start() and the place they are dropped:
@@ -19,5 +20,10 @@ namespace space
         // Other applications receive the URIs as text, one per line.
         // Returns true when the drag was dropped on a target that took it.
         bool doDragDrop(const SPDragData& data);
+
+        // The clipboard, as Unicode text one URI per line. getClipboard()
+        // is false when it holds no text.
+        bool setClipboard(const SPDataTransfer& data);
+        bool getClipboard(SPDataTransfer& data);
     }
 }

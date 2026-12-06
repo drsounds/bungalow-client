@@ -24,6 +24,29 @@ namespace space
                 return wide;
             }
 
+            // The URIs as Windows text: one per line, CR LF.
+            std::wstring toWindowsText(const SPDataTransfer& data)
+            {
+                std::wstring text;
+                for (const auto& uri : data.uris)
+                {
+                    if (!text.empty())
+                        text += L"\r\n";
+                    text += widen(uri);
+                }
+                return text;
+            }
+
+            std::string narrow(const wchar_t *text)
+            {
+                const int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+                if (length <= 1)
+                    return {};
+                std::string utf8(static_cast<size_t>(length - 1), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8.data(), length, nullptr, nullptr);
+                return utf8;
+            }
+
             // Reference counting shared by the three COM objects below.
             template <typename Interface>
             class ComObject : public Interface
@@ -213,17 +236,46 @@ namespace space
             RevokeDragDrop(window);
         }
 
+        bool setClipboard(const SPDataTransfer& data)
+        {
+            if (data.empty() || FAILED(OleInitialize(nullptr)))
+                return false;
+            auto *object = new TextDataObject(toWindowsText(data));
+            const bool set = SUCCEEDED(OleSetClipboard(object));
+            object->Release();
+            // Renders the text onto the clipboard, so it outlives the application.
+            if (set)
+                OleFlushClipboard();
+            return set;
+        }
+
+        bool getClipboard(SPDataTransfer& data)
+        {
+            if (FAILED(OleInitialize(nullptr)))
+                return false;
+            IDataObject *object = nullptr;
+            if (FAILED(OleGetClipboard(&object)) || !object)
+                return false;
+            FORMATETC format{CF_UNICODETEXT, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+            STGMEDIUM medium{};
+            bool read = false;
+            if (SUCCEEDED(object->GetData(&format, &medium)))
+            {
+                if (const auto *text = static_cast<const wchar_t *>(GlobalLock(medium.hGlobal)))
+                {
+                    data = SPDataTransfer::fromText(narrow(text));
+                    read = true;
+                    GlobalUnlock(medium.hGlobal);
+                }
+                ReleaseStgMedium(&medium);
+            }
+            object->Release();
+            return read;
+        }
+
         bool doDragDrop(const SPDragData& data)
         {
-            std::wstring text;
-            for (const auto& uri : data.uris)
-            {
-                if (!text.empty())
-                    text += L"\r\n";
-                text += widen(uri);
-            }
-
-            auto *object = new TextDataObject(std::move(text));
+            auto *object = new TextDataObject(toWindowsText(data));
             auto *source = new DropSource();
             hover = {};
             const UINT_PTR timer = SetTimer(nullptr, 0, 100, hoverTimerProc);

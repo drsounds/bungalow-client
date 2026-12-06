@@ -29,6 +29,14 @@ constexpr std::size_t kMaxVideos = 12;
 /// Whether @p text is a bare 11-character YouTube video id.
 bool isVideoId(const std::string& text);
 
+/// The regular link to a video, https://www.youtube.com/watch?v=<id>: what a
+/// video is dragged, copied and stored as in a playlist.
+std::string videoUrl(const std::string& id);
+
+/// The video id of a YouTube link (watch?v=, youtu.be/, /shorts/, /embed/, on
+/// youtube.com, music.youtube.com or m.youtube.com), or "" for any other text.
+std::string videoIdFromUrl(const std::string& text);
+
 /// The videos in the ytInitialData of a youtube.com/results page, in order.
 /// YouTube serves two layouts of it; both are read.
 std::vector<Video> parseResultsPage(const std::string& html);

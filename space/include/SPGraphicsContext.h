@@ -24,6 +24,7 @@ namespace space {
 	class SPSkin;
 	class Space;
 	struct SPDragData;
+	struct SPDataTransfer;
 	class SPGraphicsContext {
 	protected:
 		SPFontStyle *fontStyle{};
@@ -49,6 +50,10 @@ namespace space {
 		/// over the window the backend reports the pointer to SPDragDrop.
 		/// Elements start drags with SPDragDrop::start(), not directly.
 		virtual bool startDrag(const SPDragData&, SPElement *) { return false; }
+		/// Puts data on the OS clipboard as text, one URI per line. True when it was put there.
+		virtual bool setClipboard(const SPDataTransfer&) { return false; }
+		/// Reads the OS clipboard's text as URIs, one per line. False when it holds no text.
+		virtual bool getClipboard(SPDataTransfer&) { return false; }
 		virtual void drawImagePart(SPImage *image, int x, int y, int width, int height, int x1, int y1, int x2, int y2) {}
 		virtual void drawSkinImage(const string& resourceId, int x, int y, int w, int h) {}
 		virtual void restoreOrigo() {}

@@ -1,6 +1,7 @@
 // Tests for how search results of different sources are grouped.
 
 #include "search/SearchGrouping.h"
+#include "SPDataTransfer.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -94,9 +95,20 @@ void testOthers() {
     check(groups[1].kind == EntityKind::Release && groups[1].hits.size() == 2, "same release merges");
 }
 
+void testDataTransfer() {
+    space::SPDataTransfer data;
+    data.uris = {"musik:isrc:A", "https://www.youtube.com/watch?v=aaaaaaaaaaa"};
+    check(data.toText() == "musik:isrc:A\nhttps://www.youtube.com/watch?v=aaaaaaaaaaa", "uris as text");
+    const auto read = space::SPDataTransfer::fromText("  musik:isrc:A \r\n\r\n\thttps://youtu.be/x\n  \n");
+    check(read.uris.size() == 2 && read.uris[0] == "musik:isrc:A" && read.uris[1] == "https://youtu.be/x",
+          "text as uris: any line ending, blanks dropped");
+    check(space::SPDataTransfer::fromText(" \n ").empty(), "blank text holds no uris");
+}
+
 } // namespace
 
 int main() {
+    testDataTransfer();
     testParseTitle();
     testKeys();
     testSongs();

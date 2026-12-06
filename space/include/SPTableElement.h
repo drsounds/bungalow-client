@@ -47,6 +47,12 @@ class SPImage;
  * Double-clicking a line of the expanded area dispatches "rowdetaildblclicked"
  * (SPTableRowEventArgs with getDetail()) instead of "rowdblclicked".
  *
+ * Clipboard: Ctrl+C (Cmd+C) copies the selected rows' drag URIs to the
+ * clipboard of the graphics context (SPDataTransfer, as text one URI per
+ * line); Ctrl+X also removes the rows, when the table can delete; Ctrl+V
+ * pastes the URIs after the last selected row (or at the end) through the
+ * drop handler, so a table takes a paste when it takes a drop.
+ *
  * Delete: a table with a delete handler (setDeleteHandler) removes the
  * selected rows on Delete (Backspace on macOS), after the confirm callback
  * agrees. Every removal that gives back an undo is kept in a history, and
@@ -83,6 +89,16 @@ class SPTableElement : public SPElement, public SPDropTarget
         bool canUndo() const { return !m_history.empty(); }
         void clearUndoHistory() { m_history.clear(); }
         void selectAll();
+
+        /// Copies the selected rows' URIs to the clipboard; false when there are none.
+        bool copySelectedRows();
+        /// Copies the selected rows, then deletes them; false when nothing went.
+        bool cutSelectedRows();
+        /// Whether the table would take a paste of what the clipboard holds.
+        bool canPaste();
+        /// Pastes the clipboard's URIs after the last selected row, or at the
+        /// end; true when they were taken.
+        bool pasteFromClipboard();
 
         /// The table keys go to: the one last clicked, while it is on screen.
         static SPTableElement *keyTarget() { return s_keyTarget; }

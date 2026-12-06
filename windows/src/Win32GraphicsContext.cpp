@@ -196,6 +196,16 @@ namespace space
         return win32::doDragDrop(data);
     }
 
+    bool Win32GraphicsContext::setClipboard(const SPDataTransfer& data)
+    {
+        return win32::setClipboard(data);
+    }
+
+    bool Win32GraphicsContext::getClipboard(SPDataTransfer& data)
+    {
+        return win32::getClipboard(data);
+    }
+
     Win32GraphicsContext::~Win32GraphicsContext()
     {
         clearCache();

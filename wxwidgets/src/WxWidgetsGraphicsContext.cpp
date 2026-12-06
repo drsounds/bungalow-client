@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "SPDragDrop.h"
+#include <wx/clipbrd.h>
 #include "SPImage.h"
 #include "SPInputEventArgs.h"
 #include "SPElement.h"
@@ -518,14 +519,31 @@ namespace space
             bool WxWidgetsGraphicsContext::startDrag(const SPDragData& data, SPElement *) {
                 wxWindow *window = m_widget ? static_cast<wxWindow *>(m_widget) : m_window;
                 if (!window) return false;
-                wxString text;
-                for (const auto& uri : data.uris) {
-                    if (!text.empty()) text += "\n";
-                    text += wxString::FromUTF8(uri.c_str());
-                }
-                wxTextDataObject object(text);
+                wxTextDataObject object(wxString::FromUTF8(data.toText().c_str()));
                 wxDropSource source(object, window);
                 return source.DoDragDrop(wxDrag_CopyOnly) == wxDragCopy;
+            }
+
+            bool WxWidgetsGraphicsContext::setClipboard(const SPDataTransfer& data) {
+                if (data.empty() || !wxTheClipboard->Open()) return false;
+                const bool set = wxTheClipboard->SetData(
+                    new wxTextDataObject(wxString::FromUTF8(data.toText().c_str())));
+                wxTheClipboard->Close();
+                return set;
+            }
+
+            bool WxWidgetsGraphicsContext::getClipboard(SPDataTransfer& data) {
+                if (!wxTheClipboard->Open()) return false;
+                bool read = false;
+                if (wxTheClipboard->IsSupported(wxDF_UNICODETEXT)) {
+                    wxTextDataObject object;
+                    if (wxTheClipboard->GetData(object)) {
+                        data = SPDataTransfer::fromText(object.GetText().utf8_string());
+                        read = true;
+                    }
+                }
+                wxTheClipboard->Close();
+                return read;
             }
 
             void WxWidgetsGraphicsContext::setControlAttribute(SPElement *elm, const string& attrName, const string& value) {

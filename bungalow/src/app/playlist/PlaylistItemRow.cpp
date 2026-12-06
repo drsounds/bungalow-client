@@ -50,9 +50,10 @@ std::string PlaylistItemRow::text(MusicColumn column) const {
 }
 
 UnresolvedEntity::UnresolvedEntity(std::string uri, std::string name, std::string artists,
-                                   std::string isrc, bool byMetadata)
+                                   std::string isrc, bool byMetadata, std::string playUri)
     : m_isrc(std::move(isrc)), m_byMetadata(byMetadata && !name.empty()),
-      m_uri(std::move(uri)), m_name(std::move(name)), m_artists(std::move(artists)) {}
+      m_uri(std::move(uri)), m_name(std::move(name)), m_artists(std::move(artists)),
+      m_playUri(std::move(playUri)) {}
 
 } // namespace app
 } // namespace space

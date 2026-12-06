@@ -92,6 +92,9 @@ public:
     /// Letters and the space bar arrive as their upper-case ASCII code.
     static constexpr int KeyA = 'A';
     static constexpr int KeyZ = 'Z';
+    static constexpr int KeyC = 'C';
+    static constexpr int KeyX = 'X';
+    static constexpr int KeyV = 'V';
     static constexpr int KeySpace = ' ';
 
     /// @p cmdDown is Ctrl on Windows and Linux and Cmd on macOS.

@@ -115,7 +115,12 @@ MusicBrowseView::Page& MusicBrowseView::addPage(const std::string& id,
 		reinterpret_cast<SPCallback>(&MusicBrowseView::onRowRightClicked), this,
 		page->table);
 	page->table->setDropHandler(
-		[this](const SPDragData&) { return acceptsDrop(); },
+		[this](const SPDragData& data) {
+			// Pasted text is taken only when every line is a URI, scheme and all.
+			for (const auto& uri : data.uris)
+				if (uri.find(':') == std::string::npos || uri.find(' ') != std::string::npos) return false;
+			return acceptsDrop();
+		},
 		[this, table = page->table](const SPDragData& data, int index) {
 			// Dragged within the same table: move the rows instead of adding copies.
 			if (data.source == table) {

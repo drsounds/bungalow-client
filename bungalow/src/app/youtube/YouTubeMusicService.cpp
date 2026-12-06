@@ -54,6 +54,8 @@ std::vector<service::MusicService::Candidate> YouTubeMusicService::findCandidate
 // ── Loading ───────────────────────────────────────────────────────────────────
 
 bool YouTubeMusicService::acceptsUri(const std::string& uri) const {
+    // A regular YouTube link plays the video it names.
+    if (!videoIdFromUrl(uri).empty()) return true;
     return uri.size() > kUriPrefix.size() && uri.compare(0, kUriPrefix.size(), kUriPrefix) == 0;
 }
 
@@ -90,7 +92,8 @@ void YouTubeMusicService::loadUri(const std::string& uri) {
         return;
     }
     if (!beginLoad()) return;
-    const std::string rest = uri.substr(kUriPrefix.size());
+    const std::string linked = videoIdFromUrl(uri);
+    const std::string rest = linked.empty() ? uri.substr(kUriPrefix.size()) : linked;
     if (isVideoId(rest)) {
         m_videos = {rest};
         startVideo(0);

@@ -1,6 +1,8 @@
 #ifndef SPDRAGDROP_H
 #define SPDRAGDROP_H
 
+#include "SPDataTransfer.h"
+
 #include <string>
 #include <vector>
 
@@ -8,8 +10,7 @@ namespace space {
 class SPElement;
 
 /** What a drag carries: the URIs of the dragged entities. */
-struct SPDragData {
-    std::vector<std::string> uris;
+struct SPDragData : SPDataTransfer {
     /** The element the drag started in; lets a target tell a reorder from an outside drop. */
     const SPElement* source = nullptr;
 };

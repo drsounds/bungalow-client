@@ -2,6 +2,7 @@
 
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
+#include "app/youtube/YouTubeSearch.h"
 #include "app/playlist/PlaylistItemRow.h"
 #include "playlist/Upsl.h"
 #include "playlist/RootlistManager.h"
@@ -72,6 +73,9 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
         if (!field("version").empty()) name += " (" + field("version") + ")";
         return std::make_shared<UnresolvedEntity>(ref, std::move(name), field("artist"), "", true);
     }
+    // A link to a service's own page, such as a YouTube video, is what that service plays.
+    if (const std::string id = youtube::videoIdFromUrl(ref); !id.empty())
+        return std::make_shared<UnresolvedEntity>(ref, "YouTube video " + id, "", "", false, ref);
     return std::make_shared<UnresolvedEntity>(ref, ref);
 }
 
@@ -146,17 +150,39 @@ void PlaylistView::onContextMenu(Page& page, int row) {
     const auto entity = page.source->rowAt(row);
     if (!entity)
         return;
-    enum { ID_PLAY = 10400, ID_PLAY_WITH };
+    enum { ID_PLAY = 10400, ID_PLAY_WITH, ID_CUT, ID_COPY, ID_PASTE, ID_DELETE };
     platform::MenuItems items = {{ID_PLAY, "Play"}};
     // Whatever the library lacks can still be found on the installed services.
     if (entity->isResolvable())
         items.push_back({ID_PLAY_WITH, "Play with..."});
+    // The entries go to and from the clipboard as URIs, as they do in a drag.
+    SPTableElement* const table = page.table;
+    const bool editable = acceptsDrop();
+    if (editable)
+        items.push_back({ID_CUT, "Cut"});
+    items.push_back({ID_COPY, "Copy"});
+    if (editable && table->canPaste())
+        items.push_back({ID_PASTE, "Paste"});
+    if (editable)
+        items.push_back({ID_DELETE, "Delete"});
     switch (platform::showPopupMenu(items)) {
     case ID_PLAY:
         playFrom(page, row);
         break;
     case ID_PLAY_WITH:
         playFrom(page, row, true);
+        break;
+    case ID_CUT:
+        table->cutSelectedRows();
+        break;
+    case ID_COPY:
+        table->copySelectedRows();
+        break;
+    case ID_PASTE:
+        table->pasteFromClipboard();
+        break;
+    case ID_DELETE:
+        table->deleteSelectedRows();
         break;
     default:
         break;

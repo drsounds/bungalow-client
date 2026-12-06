@@ -403,7 +403,7 @@ if(BUILD_TESTING)
     add_executable(bungalow-search-grouping-test
         bungalow/tests/SearchGroupingTest.cpp
         bungalow/src/search/SearchGrouping.cpp)
-    target_include_directories(bungalow-search-grouping-test PRIVATE bungalow/include)
+    target_include_directories(bungalow-search-grouping-test PRIVATE bungalow/include space/include)
     add_test(NAME bungalow-search-grouping-test COMMAND bungalow-search-grouping-test)
 
     if(TARGET SQLite3::SQLite3)
