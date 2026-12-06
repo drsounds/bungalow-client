@@ -2,6 +2,7 @@
 // the embedded player (a fake here).
 
 #include "app/youtube/YouTubeMusicService.h"
+#include "app/youtube/YouTubeSearchProvider.h"
 
 #include <iostream>
 #include <memory>
@@ -32,6 +33,12 @@ const std::string kPage =
     "{\"videoRenderer\":{\"videoId\":\"aaaaaaaaaaa\",\"title\":{\"simpleText\":\"Again\"}}},"
     "{\"videoRenderer\":{\"videoId\":\"bbbbbbbbbbb\",\"title\":{\"simpleText\":\"B \\u0026 C\"}}}"
     "]};</script>";
+
+// The other layout YouTube serves.
+const std::string kLockupPage =
+    "{\"lockupViewModel\":{\"contentId\":\"PLxxxxxxxxx\",\"contentType\":\"LOCKUP_CONTENT_TYPE_PLAYLIST\"}},"
+    "{\"lockupViewModel\":{\"contentId\":\"aaaaaaaaaaa\",\"contentType\":\"LOCKUP_CONTENT_TYPE_VIDEO\","
+    "\"metadata\":{\"lockupMetadataViewModel\":{\"title\":{\"content\":\"Newer\"}}}}}";
 
 struct FakePlayer : SPYouTubePlayer {
     Callbacks callbacks;
@@ -91,6 +98,9 @@ void testParsing() {
     check(videos.size() == 2 && videos[1].title == "B & C", "simple titles are unescaped");
     check(parseResultsPage("<html>consent</html>").empty(), "a page without results");
     check(parseResultsPage("\"videoRenderer\":{\"videoId\":\"aaaaaaaaaaa\"").empty(), "a cut-off page");
+
+    const auto newer = parseResultsPage(kLockupPage);
+    check(newer.size() == 1 && newer[0].id == kFirst && newer[0].title == "Newer", "the lockup layout");
 
     const auto api = parseApiResponse(
         "{\"items\":[{\"id\":{\"videoId\":\"aaaaaaaaaaa\"},\"snippet\":{\"title\":\"It&#39;s\"}},"
@@ -165,6 +175,40 @@ void testFallbackAndFailures() {
     check(threw, "the chooser's search throws, so the coordinator skips YouTube");
 }
 
+void testSearchProvider() {
+    std::vector<std::function<void()>> tasks;
+    space::service::HttpResponse answer{200, kPage, {}};
+    int asked = 0, changed = 0;
+    YouTubeSearchProvider::Config config;
+    config.transport = [&](const std::string&, const std::vector<std::string>&) {
+        ++asked;
+        return answer;
+    };
+    config.background = [&](std::function<void()> task) { tasks.push_back(std::move(task)); };
+    config.changed = [&] { ++changed; };
+    YouTubeSearchProvider provider(std::move(config));
+
+    check(provider.search("  ").empty() && tasks.empty(), "a blank query asks nothing");
+    auto results = provider.search("song");
+    check(results.size() == 1 && results[0].uri.empty() && asked == 0, "a notice while searching");
+    provider.search(" song ");
+    check(tasks.size() == 1, "a query is asked once");
+    tasks[0]();
+    results = provider.search("song");
+    check(changed == 1 && results.size() == 2, "the videos arrive");
+    check(results.size() == 2 && results[0].kind == space::search::EntityKind::Video &&
+              results[0].uri == kUriPrefix + kFirst && results[0].source == "YouTube",
+          "a result plays its video");
+
+    answer = {0, {}, "offline"};
+    tasks.clear();
+    provider.search("other");
+    tasks[0]();
+    results = provider.search("other");
+    check(results.size() == 1 && results[0].title == "YouTube is unavailable" && tasks.size() == 1,
+          "a failure is shown, and not retried at once");
+}
+
 } // namespace
 
 int main() {
@@ -172,6 +216,7 @@ int main() {
     testResolution();
     testPlayback();
     testFallbackAndFailures();
+    testSearchProvider();
     if (!failures) std::cout << "YouTube tests passed\n";
     return failures ? 1 : 0;
 }

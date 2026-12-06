@@ -153,7 +153,7 @@ int SearchView::onRowDblClicked(SPObject* /*sender*/, SPEventArgs* args) {
 
     SPApplicationContext* context = SPApplicationContext::current();
     if (context && context->canPlayUri(result->uri)) {
-        context->playUri(result->uri);
+        context->playItem(result->uri, result->title);
     } else if (SPWindowElement* window = getWindowElement()) {
         window->navigate(result->uri);
     }

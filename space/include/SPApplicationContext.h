@@ -24,6 +24,9 @@ namespace space {
         /// URI one of the media services accepts.
         virtual bool canPlayUri(const std::string& /*uri*/) const { return false; }
         virtual void playUri(const std::string& /*uri*/) {}
+        /// playUri() for an item picked by name, such as a search result: the
+        /// title is shown while it plays.
+        virtual void playItem(const std::string& uri, const std::string& /*title*/) { playUri(uri); }
         /// The native view of what is playing, such as a video, or nullptr.
         virtual SPMediaView* getMediaView() { return nullptr; }
 

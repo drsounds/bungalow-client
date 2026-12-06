@@ -463,6 +463,7 @@ void BungalowApp::playFromIndex(int idx, bool chooseService) {
     if (request.title == request.isrc) request.title.clear();
     request.artist      = entry.displayArtist;
     request.fallbackUri = entry.uri;
+    request.exact       = entry.exact;
 
     // Resolution finishes later, on the UI thread, unless a pick is remembered.
     m_coordinator->resolveAndPlay(request, chooseService,
@@ -573,6 +574,25 @@ void BungalowApp::playUri(const std::string& uri) {
         e.displayTitle = uriBasename(uri);
         e.uri          = uri;
     }
+
+    PlayContext ctx;
+    ctx.entries.push_back(std::move(e));
+    ctx.startIndex = 0;
+    playContext(std::move(ctx));
+}
+
+void BungalowApp::playItem(const std::string& uri, const std::string& title) {
+    int64_t trackId = 0;
+    // Tracks and recordings bring their own names.
+    if (title.empty() || parseTrackUri(uri, trackId) || PlaybackCoordinator::requestForContentUri(uri)) {
+        playUri(uri);
+        return;
+    }
+
+    PlayQueueEntry e;
+    e.displayTitle = title;
+    e.uri          = uri;
+    e.exact        = true;
 
     PlayContext ctx;
     ctx.entries.push_back(std::move(e));

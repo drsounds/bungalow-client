@@ -30,6 +30,7 @@ constexpr std::size_t kMaxVideos = 12;
 bool isVideoId(const std::string& text);
 
 /// The videos in the ytInitialData of a youtube.com/results page, in order.
+/// YouTube serves two layouts of it; both are read.
 std::vector<Video> parseResultsPage(const std::string& html);
 
 /// The videos of a YouTube Data API v3 search response.

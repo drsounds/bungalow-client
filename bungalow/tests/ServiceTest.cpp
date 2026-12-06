@@ -330,6 +330,15 @@ void testCoordinator() {
     r = play(coordinator, request("ONLYLOCAL", "Song", "file:///compilation/a.mp3"));
     check(r.played() && local->loaded == "file:///compilation/a.mp3", "the request's own item is the match");
 
+    // An item picked by name plays as it is, unless the chooser is asked for.
+    PlayRequest picked = request("", "Some video", "remote:video");
+    picked.exact = true;
+    lastMatchCount = -1;
+    r = play(coordinator, picked);
+    check(r.played() && remote->loaded == "remote:video" && lastMatchCount == -1, "an exact item skips the chooser");
+    r = play(coordinator, picked, true);
+    check(lastMatchCount >= 1, "Play with... still asks for an exact item");
+
     // A throwing service is skipped; a failing load is reported.
     remote->throws = true;
     r = play(coordinator, request("BOTH"));

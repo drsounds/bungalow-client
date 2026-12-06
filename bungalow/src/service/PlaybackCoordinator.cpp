@@ -29,6 +29,11 @@ void PlaybackCoordinator::resolveAndPlay(const PlayRequest& request, bool forceC
     const std::uint64_t generation = ++m_generation;
     if (!done) done = [](const Result&) {};
 
+    if (!forceChooser && request.exact) {
+        done(playFallback(request));
+        return;
+    }
+
     if (!forceChooser && m_store) {
         if (auto pick = m_store->find(request)) {
             Result r = playPick(*pick);

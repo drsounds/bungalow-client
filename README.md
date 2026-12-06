@@ -60,6 +60,8 @@ title.
   YouTube.
 * Searches read YouTube's public results page. You can enter a YouTube Data API
   key in Settings under **YouTube Data API Key** to use the API instead.
+* The search view lists up to eight videos for a query, under **Videos**.
+  Double-click one to play it.
 * `bungalow:youtube:<video id>` plays a particular video.
 
 ## Building

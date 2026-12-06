@@ -59,6 +59,19 @@ std::string rendererText(const json& object, const char* key) {
     return result;
 }
 
+// The member object[key], or an empty object.
+json member(const json& object, const char* key) {
+    const auto found = object.find(key);
+    return found != object.end() && found->is_object() ? *found : json::object();
+}
+
+// The newer layout's item: playlists and channels use it too.
+Video lockupVideo(const json& lockup) {
+    if (text(lockup, "contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return {};
+    const json title = member(member(member(lockup, "metadata"), "lockupMetadataViewModel"), "title");
+    return {text(lockup, "contentId"), text(title, "content")};
+}
+
 // The Data API escapes titles for HTML.
 std::string htmlDecode(std::string value) {
     static const std::pair<const char*, const char*> kEntities[] = {
@@ -87,16 +100,24 @@ bool isVideoId(const std::string& value) {
 }
 
 std::vector<Video> parseResultsPage(const std::string& html) {
-    static const std::string kMarker = "\"videoRenderer\":";
+    static const std::string kRenderer = "\"videoRenderer\":";
+    static const std::string kLockup = "\"lockupViewModel\":";
     std::vector<Video> videos;
     std::unordered_set<std::string> seen;
-    for (auto at = html.find(kMarker); at != std::string::npos && videos.size() < kMaxVideos;
-         at = html.find(kMarker, at + kMarker.size())) {
-        const std::size_t start = at + kMarker.size();
+    auto renderer = html.find(kRenderer);
+    auto lockup = html.find(kLockup);
+    // Both layouts, in page order (npos is the largest position).
+    while ((renderer != std::string::npos || lockup != std::string::npos) && videos.size() < kMaxVideos) {
+        const bool isLockup = lockup < renderer;
+        const std::string& marker = isLockup ? kLockup : kRenderer;
+        auto& at = isLockup ? lockup : renderer;
+        const std::size_t start = at + marker.size();
+        at = html.find(marker, start);
         if (start >= html.size() || html[start] != '{') continue;
-        const json renderer = json::parse(objectAt(html, start), nullptr, false);
-        if (!renderer.is_object()) continue;
-        Video video{text(renderer, "videoId"), rendererText(renderer, "title")};
+        const json object = json::parse(objectAt(html, start), nullptr, false);
+        if (!object.is_object()) continue;
+        Video video = isLockup ? lockupVideo(object)
+                               : Video{text(object, "videoId"), rendererText(object, "title")};
         if (!isVideoId(video.id) || !seen.insert(video.id).second) continue;
         if (video.title.empty()) video.title = video.id;
         videos.push_back(std::move(video));
