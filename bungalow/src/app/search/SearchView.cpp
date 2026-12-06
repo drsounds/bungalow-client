@@ -2,6 +2,7 @@
 
 #include "search/SearchManager.h"
 
+#include "PlatformUi.h"
 #include "SPApplicationContext.h"
 #include "SPPlaybackEventArgs.h"
 #include "SPSectionElement.h"
@@ -46,9 +47,14 @@ std::string formDecode(const std::string& s) {
 
 // ── SearchResultsDataSource ──────────────────────────────────────────────────
 
+const search::ResultGroup* SearchResultsDataSource::groupAt(int row) const {
+    if (row < 0 || row >= static_cast<int>(m_groups.size())) return nullptr;
+    return &m_groups[row];
+}
+
 const search::SearchResult* SearchResultsDataSource::resultAt(int row) const {
-    if (row < 0 || row >= static_cast<int>(m_results.size())) return nullptr;
-    return &m_results[row];
+    const search::ResultGroup* group = groupAt(row);
+    return group ? &group->primary() : nullptr;
 }
 
 std::string SearchResultsDataSource::getTextForColumn(int column) {
@@ -57,15 +63,42 @@ std::string SearchResultsDataSource::getTextForColumn(int column) {
 }
 
 std::string SearchResultsDataSource::getTextForCell(int column, int row) {
-    const search::SearchResult* result = resultAt(row);
-    if (!result) return "";
+    const search::ResultGroup* group = groupAt(row);
+    if (!group) return "";
     switch (column) {
-        case 0: return result->title;
-        case 1: return result->subtitle;
-        case 2: return search::label(result->kind);
-        case 3: return result->source;
+        case 0: return group->title;
+        case 1: return group->subtitle;
+        case 2: return group->merged() ? "Song" : search::label(group->kind);
+        case 3: return group->sources;
         default: return "";
     }
+}
+
+std::vector<std::string> SearchResultsDataSource::getDragUris(const std::vector<int>& rows) {
+    std::vector<std::string> refs;
+    for (const int row : rows) {
+        const search::ResultGroup* group = groupAt(row);
+        const std::string ref = group ? group->ref() : "";
+        if (!ref.empty()) refs.push_back(ref);
+    }
+    return refs;
+}
+
+bool SearchResultsDataSource::isRowExpandable(int row) {
+    const search::ResultGroup* group = groupAt(row);
+    return group && group->merged();
+}
+
+std::vector<SPTableDataSource::Detail> SearchResultsDataSource::getRowDetails(int row) {
+    std::vector<Detail> details;
+    const search::ResultGroup* group = groupAt(row);
+    if (!group) return details;
+    for (const auto& hit : group->hits) {
+        std::string text = hit.source + "  \xC2\xB7  " + hit.title;
+        if (!hit.subtitle.empty() && hit.subtitle != hit.source) text += "  (" + hit.subtitle + ")";
+        details.push_back({text, "", hit.uri, ""});
+    }
+    return details;
 }
 
 std::string SearchResultsDataSource::getRowUri(int row) {
@@ -97,6 +130,10 @@ SearchView::SearchView(SPElement* parent, search::SearchManager& searchManager)
     m_table->fullView = true;
     m_table->setFlex(1);
     m_table->addEventListener("rowdblclicked", reinterpret_cast<SPCallback>(&SearchView::onRowDblClicked),
+                              this, m_table);
+    m_table->addEventListener("rowdetaildblclicked",
+                              reinterpret_cast<SPCallback>(&SearchView::onRowDetailDblClicked), this, m_table);
+    m_table->addEventListener("rowrightclicked", reinterpret_cast<SPCallback>(&SearchView::onRowRightClicked),
                               this, m_table);
     section->appendChild(m_table);
 
@@ -136,7 +173,7 @@ void SearchView::showResults() {
     else if (results.empty()) m_heading->setInnerText("No results for: " + query);
     else m_heading->setInnerText("Results for: " + query);
 
-    m_results->setResults(std::move(results));
+    m_results->setResults(results);
     m_table->invalidate();
     this->pack();
 }
@@ -145,18 +182,59 @@ void SearchView::setHash(const std::string& hash) {
     SPTabBarViewElement::setHash(hash.empty() ? "overview" : hash);
 }
 
+void SearchView::activate(const search::SearchResult& result) {
+    if (result.uri.empty()) return;
+    SPApplicationContext* context = SPApplicationContext::current();
+    if (context && context->canPlayUri(result.uri)) {
+        context->playItem(result.uri, result.title);
+    } else if (SPWindowElement* window = getWindowElement()) {
+        window->navigate(result.uri);
+    }
+}
+
 int SearchView::onRowDblClicked(SPObject* /*sender*/, SPEventArgs* args) {
     auto* rowArgs = dynamic_cast<SPTableRowEventArgs*>(args);
     if (!rowArgs) return 0;
-    const search::SearchResult* result = m_results->resultAt(rowArgs->getRow());
-    if (!result || result->uri.empty()) return 0;
+    if (const search::SearchResult* result = m_results->resultAt(rowArgs->getRow())) activate(*result);
+    return 0;
+}
+
+int SearchView::onRowDetailDblClicked(SPObject* /*sender*/, SPEventArgs* args) {
+    auto* rowArgs = dynamic_cast<SPTableRowEventArgs*>(args);
+    if (!rowArgs) return 0;
+    const search::ResultGroup* group = m_results->groupAt(rowArgs->getRow());
+    const int hit = rowArgs->getDetail();
+    if (group && hit >= 0 && hit < static_cast<int>(group->hits.size())) activate(group->hits[hit]);
+    return 0;
+}
+
+int SearchView::onRowRightClicked(SPObject* /*sender*/, SPEventArgs* args) {
+    auto* rowArgs = dynamic_cast<SPTableRowEventArgs*>(args);
+    if (!rowArgs) return 0;
+    // Copied: a late answer may search again while the menu is open.
+    const search::ResultGroup* found = m_results->groupAt(rowArgs->getRow());
+    if (!found) return 0;
+    const search::ResultGroup group = *found;
 
     SPApplicationContext* context = SPApplicationContext::current();
-    if (context && context->canPlayUri(result->uri)) {
-        context->playItem(result->uri, result->title);
-    } else if (SPWindowElement* window = getWindowElement()) {
-        window->navigate(result->uri);
+    const auto verb = [context](const search::SearchResult& hit) {
+        return context && context->canPlayUri(hit.uri) ? "Play" : "Open";
+    };
+    constexpr int kFirstHit = 10600;
+    platform::MenuItems items;
+    for (size_t i = 0; i < group.hits.size(); ++i) {
+        const search::SearchResult& hit = group.hits[i];
+        if (hit.uri.empty()) continue;
+        // The first hit is what the row itself does.
+        std::string label = verb(hit);
+        if (group.merged()) label += " from " + hit.source;
+        items.push_back({kFirstHit + static_cast<int>(i), label});
     }
+    if (items.empty()) return 0;
+
+    const int picked = platform::showPopupMenu(items);
+    const int index = picked - kFirstHit;
+    if (index >= 0 && index < static_cast<int>(group.hits.size())) activate(group.hits[index]);
     return 0;
 }
 

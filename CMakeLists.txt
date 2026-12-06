@@ -400,6 +400,12 @@ if(BUILD_TESTING)
     target_include_directories(bungalow-aspect-test PRIVATE bungalow/include)
     add_test(NAME bungalow-aspect-test COMMAND bungalow-aspect-test)
 
+    add_executable(bungalow-search-grouping-test
+        bungalow/tests/SearchGroupingTest.cpp
+        bungalow/src/search/SearchGrouping.cpp)
+    target_include_directories(bungalow-search-grouping-test PRIVATE bungalow/include)
+    add_test(NAME bungalow-search-grouping-test COMMAND bungalow-search-grouping-test)
+
     if(TARGET SQLite3::SQLite3)
         add_executable(bungalow-rootlist-test
             bungalow/tests/RootlistTest.cpp

@@ -40,8 +40,10 @@ void collect(service::MusicCatalogueService& source, const std::string& query, R
     for (const auto& release : source.searchReleases(query)) {
         if (release.id.empty()) continue;
         if (count++ >= kLimit) break;
-        out.push_back({search::EntityKind::Release, release.title, release.artist,
-                       pageUri(id, catalogue::Kind::Recordings, {}, {}, release.id), name});
+        search::SearchResult hit{search::EntityKind::Release, release.title, release.artist,
+                                 pageUri(id, catalogue::Kind::Recordings, {}, {}, release.id), name};
+        hit.artist = release.artist;
+        out.push_back(std::move(hit));
     }
 }
 

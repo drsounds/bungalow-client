@@ -16,7 +16,8 @@ constexpr char kQuery[] = R"(
         rec.name,
         COALESCE(GROUP_CONCAT(DISTINCT a.name), ''),
         COALESCE(rel.name, ''),
-        COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), '')
+        COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), ''),
+        rec.isrc
     FROM saves s
     JOIN tracks             t   ON t.id            = s.track_id
     JOIN recordings         rec ON rec.isrc         = t.recording_id
@@ -62,18 +63,19 @@ std::string columnText(sqlite3_stmt* stmt, int column) {
 struct EntityQuery {
     search::EntityKind kind;
     const char*        uriKind;
+    const char*        refPrefix;   // the portable reference of the entity: prefix + identifier
     const char*        sql;
 };
 
 constexpr EntityQuery kEntityQueries[] = {
-    { search::EntityKind::Artist, "artist", R"(
+    { search::EntityKind::Artist, "artist", "musik:isni:", R"(
         SELECT a.isni, a.name, ''
         FROM artists a
         WHERE a.name LIKE ?1 ESCAPE '\' OR a.isni = ?2
         ORDER BY a.name COLLATE NOCASE
         LIMIT ?3
     )" },
-    { search::EntityKind::Release, "release", R"(
+    { search::EntityKind::Release, "release", "musik:upc:", R"(
         SELECT rel.upc, rel.name,
                COALESCE((SELECT GROUP_CONCAT(a.name, ', ')
                          FROM release_artists ra JOIN artists a ON a.isni = ra.artist_id
@@ -83,7 +85,7 @@ constexpr EntityQuery kEntityQueries[] = {
         ORDER BY rel.name COLLATE NOCASE
         LIMIT ?3
     )" },
-    { search::EntityKind::Recording, "recording", R"(
+    { search::EntityKind::Recording, "recording", "musik:isrc:", R"(
         SELECT rec.isrc, rec.name,
                COALESCE((SELECT GROUP_CONCAT(a.name, ', ')
                          FROM recording_artists ra JOIN artists a ON a.isni = ra.artist_id
@@ -93,7 +95,7 @@ constexpr EntityQuery kEntityQueries[] = {
         ORDER BY rec.name COLLATE NOCASE
         LIMIT ?3
     )" },
-    { search::EntityKind::Other, "label", R"(
+    { search::EntityKind::Other, "label", "musik:label:", R"(
         SELECT l.id, l.name,
                CAST((SELECT COUNT(*) FROM releases rel WHERE rel.label_id = l.id) AS TEXT)
                || ' releases'
@@ -119,6 +121,10 @@ void searchEntities(sqlite3* db, const EntityQuery& q, const std::string& patter
         result.subtitle = columnText(stmt, 2);
         result.uri = std::string("bungalow:library:") + q.uriKind + ":" + columnText(stmt, 0);
         result.source = source;
+        result.ref = std::string(q.refPrefix) + columnText(stmt, 0);
+        // Releases and recordings are told apart by who made them.
+        if (q.kind == search::EntityKind::Release || q.kind == search::EntityKind::Recording)
+            result.artist = result.subtitle;
         results.push_back(std::move(result));
     }
     sqlite3_finalize(stmt);
@@ -151,6 +157,9 @@ std::vector<search::SearchResult> LibrarySearchProvider::search(const std::strin
             result.subtitle += result.subtitle.empty() ? release : " \xE2\x80\x94 " + release;
         if (!label.empty())
             result.subtitle += result.subtitle.empty() ? label : " \xE2\x80\x94 " + label;
+        result.artist = columnText(stmt, 2);
+        result.release = release;
+        result.ref = "musik:isrc:" + columnText(stmt, 5);
         result.uri = "bungalow:track:" + std::to_string(sqlite3_column_int64(stmt, 0));
         result.source = getName();
         results.push_back(std::move(result));

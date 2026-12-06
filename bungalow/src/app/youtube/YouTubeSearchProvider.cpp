@@ -77,8 +77,9 @@ std::vector<search::SearchResult> YouTubeSearchProvider::search(const std::strin
         try {
             for (const Video& video : youtube::search(wanted, apiKey(), transport)) {
                 if (answer.results.size() >= kLimit) break;
-                answer.results.push_back(
-                    {search::EntityKind::Video, video.title, source, kUriPrefix + video.id, source});
+                search::SearchResult hit{search::EntityKind::Video, video.title, source, kUriPrefix + video.id, source};
+                hit.ref = hit.uri;   // a playlist keeps the video as it is
+                answer.results.push_back(std::move(hit));
             }
         } catch (const std::exception& error) {
             answer.failed = true;
