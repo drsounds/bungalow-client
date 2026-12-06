@@ -58,6 +58,11 @@ public:
     virtual int64_t trackId() const { return 0; }
     /** The ISRC other services may resolve this entity by, "" when it has none. */
     virtual std::string isrc() const { return ""; }
+    /**
+     * Whether other services can be asked to play this: by its ISRC, or else
+     * by its name and artists. Only entities that stand for one recording say so.
+     */
+    virtual bool isResolvable() const { return !isrc().empty(); }
 };
 
 } // namespace space

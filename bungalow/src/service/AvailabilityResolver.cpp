@@ -3,6 +3,7 @@
 #include "service/LocalMediaService.h"
 #include "service/MusicService.h"
 
+#include <optional>
 #include <utility>
 
 namespace space {
@@ -75,19 +76,37 @@ TrackAvailability AvailabilityResolver::probe(const std::vector<MusicService*>& 
     TrackAvailability availability;
     availability.resolved = true;
     for (MusicService* ms : services) {
-        bool found = false;
+        std::optional<MusicService::Candidate> found;
+        bool byIsrc = false;
         try {
-            if (!request.isrc.empty()) found = ms->lookup(request.isrc).has_value();
+            // The identifier first, the metadata when that finds nothing.
+            if (!request.isrc.empty()) {
+                found = ms->lookup(request.isrc);
+                byIsrc = found.has_value();
+            }
             if (!found && !request.title.empty())
-                found = ms->lookupByTitleArtist(request.title, request.artist).has_value();
+                found = ms->lookupByTitleArtist(request.title, request.artist);
         } catch (...) {
-            found = false; // a failing service just doesn't count
+            found.reset(); // a failing service just doesn't count
         }
         if (!found) continue;
-        if (ms->getId() == LocalMediaService::kId)
+
+        ResolvedVersion version;
+        version.serviceId   = ms->getId();
+        version.serviceName = ms->getName();
+        version.iconPath    = ms->getIconPath();
+        version.title       = found->title;
+        version.artist      = found->artist;
+        version.uri         = found->uri;
+        version.byIsrc      = byIsrc;
+        version.local       = ms->getId() == LocalMediaService::kId;
+        if (version.local) {
             availability.local = true;
-        else
+            availability.versions.insert(availability.versions.begin(), std::move(version));
+        } else {
             availability.streamServices.push_back(ms->getName());
+            availability.versions.push_back(std::move(version));
+        }
     }
     return availability;
 }

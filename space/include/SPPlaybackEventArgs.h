@@ -32,9 +32,12 @@ public:
 /// Carries a table row index, dispatched as "rowdblclicked" by SPTableElement.
 class SPTableRowEventArgs : public SPEventArgs {
     int m_row;
+    int m_detail;
 public:
-    explicit SPTableRowEventArgs(int row) : SPEventArgs(), m_row(row) {}
+    /// @p detail is the line of the row's expanded area, -1 for the row itself.
+    explicit SPTableRowEventArgs(int row, int detail = -1) : SPEventArgs(), m_row(row), m_detail(detail) {}
     int getRow() const { return m_row; }
+    int getDetail() const { return m_detail; }
     std::string getType() override { return "SPTableRowEventArgs"; }
 };
 

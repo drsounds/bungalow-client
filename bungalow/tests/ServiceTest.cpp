@@ -512,6 +512,17 @@ void testAvailability() {
     auto none = resolver.availabilityFor(request("NONE", "Nothing"));
     check(none.resolved && !none.playable(), "an unplayable track resolves as such");
 
+    // Every service's version is kept, the local one first.
+    check(mine.versions.size() == 1 && mine.versions[0].local && mine.versions[0].byIsrc &&
+              mine.versions[0].serviceId == "local",
+          "a local version is recorded");
+    check(stream.versions.size() == 1 && !stream.versions[0].local && stream.versions[0].byIsrc &&
+              stream.versions[0].serviceName == "Fake remote" && stream.versions[0].uri == "remote:s",
+          "a streamed version names its service and item");
+    auto byTitle = resolver.availabilityFor(request("", "Untagged"));
+    check(byTitle.versions.size() == 1 && !byTitle.versions[0].byIsrc, "a metadata match says so");
+    check(none.versions.empty(), "nothing found, no versions");
+
     // Results probed before clear() are discarded.
     resolver.availabilityFor(request("LATE"));
     ui.drain();

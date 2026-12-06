@@ -17,11 +17,24 @@ namespace service {
 
 class MusicService;
 
+/// One service's version of a track: what it would play, and how to show it.
+struct ResolvedVersion {
+    std::string serviceId;
+    std::string serviceName;
+    std::string iconPath;    // the service's icon, "" for none
+    std::string title;       // what the service calls the track
+    std::string artist;
+    std::string uri;         // the exact item, when the service offered one
+    bool        byIsrc = false; // matched by identifier rather than by metadata
+    bool        local  = false; // the local-files service
+};
+
 /// Which installed services can play a track.
 struct TrackAvailability {
     bool resolved = false;                   // false while the probe is pending
     bool local    = false;                   // the local-files service can play it
     std::vector<std::string> streamServices; // names of the other services that can
+    std::vector<ResolvedVersion> versions;   // every service that can, local first
 
     bool hasStream() const { return !streamServices.empty(); }
     bool playable() const { return local || hasStream(); }

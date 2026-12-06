@@ -17,4 +17,5 @@ struct PlayQueueEntry {
     // Identity the PlaybackCoordinator resolves across music services:
     std::string isrc;            // empty when unknown
     int64_t     trackId = 0;     // library track, 0 when not from the library
+    std::string serviceId;       // play with exactly this music service, "" to resolve as usual
 };

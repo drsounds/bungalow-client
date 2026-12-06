@@ -8,6 +8,7 @@
 
 #include "Database.h"
 #include "BungalowApp.h"
+#include "PlatformUi.h"
 #include "SPTabBarElement.h"
 #include "SPTableElement.h"
 
@@ -54,7 +55,7 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
     if (!isrc.empty()) {
         const auto tracks = library.tracksForRecording(isrc);
         if (!tracks.empty()) return tracks.front();
-        return std::make_shared<UnresolvedEntity>(ref, isrc);
+        return std::make_shared<UnresolvedEntity>(ref, isrc, "", isrc);
     }
     if (ref.rfind("musik:upc:", 0) == 0) {
         if (auto release = library.release(ref.substr(std::string("musik:upc:").size())))
@@ -69,7 +70,7 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
         };
         std::string name = field("name");
         if (!field("version").empty()) name += " (" + field("version") + ")";
-        return std::make_shared<UnresolvedEntity>(ref, std::move(name), field("artist"));
+        return std::make_shared<UnresolvedEntity>(ref, std::move(name), field("artist"), "", true);
     }
     return std::make_shared<UnresolvedEntity>(ref, ref);
 }
@@ -139,6 +140,27 @@ void PlaylistView::reload() {
 
 void PlaylistView::onActivate(Page& page, int row) {
     playFrom(page, row);
+}
+
+void PlaylistView::onContextMenu(Page& page, int row) {
+    const auto entity = page.source->rowAt(row);
+    if (!entity)
+        return;
+    enum { ID_PLAY = 10400, ID_PLAY_WITH };
+    platform::MenuItems items = {{ID_PLAY, "Play"}};
+    // Whatever the library lacks can still be found on the installed services.
+    if (entity->isResolvable())
+        items.push_back({ID_PLAY_WITH, "Play with..."});
+    switch (platform::showPopupMenu(items)) {
+    case ID_PLAY:
+        playFrom(page, row);
+        break;
+    case ID_PLAY_WITH:
+        playFrom(page, row, true);
+        break;
+    default:
+        break;
+    }
 }
 
 bool PlaylistView::acceptsDrop() const {

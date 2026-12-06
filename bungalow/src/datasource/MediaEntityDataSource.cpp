@@ -36,18 +36,92 @@ bool MediaEntityDataSource::isRowPlayable(int row) {
     return media && (media->isPlayable() || playableElsewhere(*media));
 }
 
+bool MediaEntityDataSource::requestFor(const MediaEntity& media, service::PlayRequest& request) {
+    if (!media.isResolvable()) return false;
+    request.trackId = media.trackId();
+    request.isrc    = media.isrc();
+    request.title   = media.name();
+    // A bare recording is named by its ISRC, which isn't a title to search for.
+    if (request.title == request.isrc) request.title.clear();
+    request.artist  = media.artistNames();
+    return !request.isrc.empty() || !request.title.empty();
+}
+
 bool MediaEntityDataSource::playableElsewhere(const MediaEntity& media) const {
     // Rows with a local file never need asking.
-    const std::string isrc = media.isrc();
-    if (isrc.empty() || !media.playUri().empty()) return false;
+    if (!media.playUri().empty()) return false;
     auto resolver = m_availability.lock();
-    if (!resolver) return false;
     service::PlayRequest request;
-    request.trackId = media.trackId();
-    request.isrc    = isrc;
-    request.title   = media.name();
-    request.artist  = media.artistNames();
+    if (!resolver || !requestFor(media, request)) return false;
     return resolver->availabilityFor(request).playable();
+}
+
+bool MediaEntityDataSource::isRowExpandable(int row) {
+    const auto media = mediaAt(row);
+    service::PlayRequest request;
+    return media && !m_availability.expired() && requestFor(*media, request);
+}
+
+namespace {
+
+std::string versionLabel(const service::ResolvedVersion& version) {
+    std::string text = version.serviceName;
+    if (!version.title.empty()) {
+        text += " \xE2\x80\x94 " + version.title;   // em dash
+        if (!version.artist.empty()) text += " (" + version.artist + ")";
+    }
+    text += version.byIsrc ? "  \xC2\xB7  matched by ISRC" : "  \xC2\xB7  matched by title and artist";
+    return text;
+}
+
+const char* const kFallbackServiceIcon = "icons/MusicNote.svg";
+
+} // namespace
+
+std::vector<SPTableDataSource::Detail> MediaEntityDataSource::getRowDetails(int row) {
+    std::vector<Detail> details;
+    const auto media = mediaAt(row);
+    auto resolver = m_availability.lock();
+    service::PlayRequest request;
+    if (!media || !resolver || !requestFor(*media, request)) return details;
+
+    const service::TrackAvailability availability = resolver->availabilityFor(request);
+    if (!availability.resolved) {
+        details.push_back({"Looking for this track on your services\xE2\x80\xA6", "", "", ""});   // ellipsis
+        return details;
+    }
+    // The row's own file counts as the local version even when the lookup missed it.
+    if (!availability.local && !media->playUri().empty())
+        details.push_back({"Local Files  \xC2\xB7  this file", "icons/MusicFile.svg", media->playUri(), ""});
+    for (const auto& version : availability.versions)
+        details.push_back({versionLabel(version),
+                           version.iconPath.empty() ? kFallbackServiceIcon : version.iconPath,
+                           version.uri, version.serviceId});
+    if (details.empty())
+        details.push_back({"Not found on any installed service", "", "", ""});
+    return details;
+}
+
+std::vector<std::string> MediaEntityDataSource::getRowBadges(int row) {
+    std::vector<std::string> badges;
+    const auto media = mediaAt(row);
+    auto resolver = m_availability.lock();
+    service::PlayRequest request;
+    if (!media || !resolver || !requestFor(*media, request)) return badges;
+
+    // A row with its own file doesn't ask the services (some are online) until it is opened.
+    if (!media->playUri().empty()) {
+        badges.push_back("icons/MusicFile.svg");
+        return badges;
+    }
+    for (const auto& version : resolver->availabilityFor(request).versions)
+        badges.push_back(version.iconPath.empty() ? kFallbackServiceIcon : version.iconPath);
+    return badges;
+}
+
+void MediaEntityDataSource::rowExpanded(int row) {
+    // Asking starts the lookup, so the lines are there when the area is drawn.
+    getRowDetails(row);
 }
 
 std::vector<PlayQueueEntry> MediaEntityDataSource::buildQueueEntries() const {

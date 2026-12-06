@@ -45,6 +45,28 @@ class SPTableDataSource
         /// rows cannot be dragged, which is the default.
         virtual vector<string> getDragUris(const vector<int>& /*rows*/) { return vector<string>(); }
 
+        /// One line of the expanded area under a row (see isRowExpandable).
+        struct Detail {
+            string text;      ///< what the line says
+            string icon;      ///< image to show before the text, "" for none
+            string uri;       ///< what the line stands for, "" for none
+            string service;   ///< the service the line is a version on, "" for none
+        };
+
+        /// Whether the table gives rows an expand/collapse arrow. Asked once
+        /// per paint; rows that cannot expand just show no arrow.
+        virtual bool supportsRowExpansion() { return false; }
+        /// Whether the row has an expanded area to show.
+        virtual bool isRowExpandable(int /*row*/) { return false; }
+        /// The lines of the row's expanded area; only asked for open rows.
+        virtual vector<Detail> getRowDetails(int /*row*/) { return vector<Detail>(); }
+        /// Images drawn at the right end of the row, e.g. the services that can
+        /// play it. Paths as SPGraphicsContext::loadImage() takes them.
+        virtual vector<string> getRowBadges(int /*row*/) { return vector<string>(); }
+        /// Called when the user opens a row, before its details are asked for,
+        /// so the source can start collecting them.
+        virtual void rowExpanded(int /*row*/) {}
+
         virtual vector<int> getSelectedIndexes() { return vector<int>(); }
         virtual bool isIndexSelected (int index) { return false; }
         virtual void addIndexesToSelection(int index) {}

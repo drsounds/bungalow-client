@@ -43,7 +43,17 @@ public:
     int         getTrackIdForRow(int row) override;
     bool        isRowPlayable(int row)    override;
 
+    // Rows that stand for a recording open to the versions the installed
+    // services have of it, found by ISRC or else by name and artist.
+    bool supportsRowExpansion() override { return true; }
+    bool isRowExpandable(int row) override;
+    std::vector<Detail>      getRowDetails(int row) override;
+    std::vector<std::string> getRowBadges(int row) override;
+    void rowExpanded(int row) override;
+
 private:
+    /** The request that asks the services about @p media; false when it can't be asked. */
+    static bool requestFor(const MediaEntity& media, service::PlayRequest& request);
     /** A row without a local file that another service can play. */
     bool playableElsewhere(const MediaEntity& media) const;
 

@@ -107,6 +107,10 @@ MusicBrowseView::Page& MusicBrowseView::addPage(const std::string& id,
 		reinterpret_cast<SPCallback>(&MusicBrowseView::onRowDblClicked), this,
 		page->table);
 	page->table->addEventListener(
+		"rowdetaildblclicked",
+		reinterpret_cast<SPCallback>(&MusicBrowseView::onRowDetailDblClicked), this,
+		page->table);
+	page->table->addEventListener(
 		"rowrightclicked",
 		reinterpret_cast<SPCallback>(&MusicBrowseView::onRowRightClicked), this,
 		page->table);
@@ -201,6 +205,23 @@ int MusicBrowseView::onRowDblClicked(SPObject* sender, SPEventArgs* args) {
 	return 0;
 }
 
+int MusicBrowseView::onRowDetailDblClicked(SPObject* sender, SPEventArgs* args) {
+	auto* rowArgs = dynamic_cast<SPTableRowEventArgs*>(args);
+	Page* page = pageFor(sender);
+	if (!rowArgs || !page || !page->source->rowAt(rowArgs->getRow()))
+		return 0;
+	const auto details = page->source->getRowDetails(rowArgs->getRow());
+	const int detail = rowArgs->getDetail();
+	if (detail < 0 || detail >= static_cast<int>(details.size()))
+		return 0;
+	// A line that is a version on a service plays there; the row's own file plays as the row.
+	if (!details[detail].service.empty())
+		playOnService(*page, rowArgs->getRow(), details[detail].service);
+	else if (!details[detail].icon.empty())
+		onActivate(*page, rowArgs->getRow());
+	return 0;
+}
+
 int MusicBrowseView::onRowRightClicked(SPObject* sender, SPEventArgs* args) {
 	auto* rowArgs = dynamic_cast<SPTableRowEventArgs*>(args);
 	Page* page = pageFor(sender);
@@ -225,7 +246,7 @@ void MusicBrowseView::playFrom(Page& page, int row, bool chooseService) {
 	const auto entity = page.source->rowAt(row);
 	if (!app || !entity)
 		return;
-	const bool resolvable = chooseService && !entity->isrc().empty();
+	const bool resolvable = chooseService && entity->isResolvable();
 	if (!page.source->isRowPlayable(row) && !resolvable) {
 		app->showError("\"" + entity->name() + "\" has no playable file or stream.");
 		return;
@@ -236,6 +257,20 @@ void MusicBrowseView::playFrom(Page& page, int row, bool chooseService) {
 	ctx.chooseService = chooseService;
 	if (resolvable && ctx.startIndex < ctx.entries.size())
 		ctx.entries[ctx.startIndex].playable = true;
+	app->playContext(std::move(ctx));
+}
+
+void MusicBrowseView::playOnService(Page& page, int row, const std::string& serviceId) {
+	auto* app = BungalowApp::current();
+	if (!app || !page.source->rowAt(row))
+		return;
+	PlayContext ctx;
+	ctx.entries = page.source->buildQueueEntries();
+	ctx.startIndex = static_cast<std::size_t>(row);
+	if (ctx.startIndex >= ctx.entries.size())
+		return;
+	ctx.entries[ctx.startIndex].playable = true;
+	ctx.entries[ctx.startIndex].serviceId = serviceId;
 	app->playContext(std::move(ctx));
 }
 

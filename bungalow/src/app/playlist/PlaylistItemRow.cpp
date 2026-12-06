@@ -36,6 +36,10 @@ std::string PlaylistItemRow::isrc() const {
     return m_media ? m_media->isrc() : "";
 }
 
+bool PlaylistItemRow::isResolvable() const {
+    return m_media && m_media->isResolvable();
+}
+
 std::string PlaylistItemRow::text(MusicColumn column) const {
     switch (column) {
     case MusicColumn::Number:  return std::to_string(m_position + 1);
@@ -45,8 +49,10 @@ std::string PlaylistItemRow::text(MusicColumn column) const {
     }
 }
 
-UnresolvedEntity::UnresolvedEntity(std::string uri, std::string name, std::string artists)
-    : m_uri(std::move(uri)), m_name(std::move(name)), m_artists(std::move(artists)) {}
+UnresolvedEntity::UnresolvedEntity(std::string uri, std::string name, std::string artists,
+                                   std::string isrc, bool byMetadata)
+    : m_isrc(std::move(isrc)), m_byMetadata(byMetadata && !name.empty()),
+      m_uri(std::move(uri)), m_name(std::move(name)), m_artists(std::move(artists)) {}
 
 } // namespace app
 } // namespace space

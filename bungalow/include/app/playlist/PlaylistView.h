@@ -26,6 +26,7 @@ public:
 protected:
     void reload() override;
     void onActivate(Page& page, int row) override;
+    void onContextMenu(Page& page, int row) override;
     void onToolButton(const std::string& id) override;
     bool acceptsDrop() const override;
     bool onDropRefs(const std::vector<std::string>& refs, int position) override;

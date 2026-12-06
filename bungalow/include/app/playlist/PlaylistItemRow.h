@@ -36,6 +36,7 @@ public:
     std::vector<EntityLink> links(MusicColumn column) const override;
     int64_t     trackId() const override;
     std::string isrc() const override;
+    bool        isResolvable() const override;
     /** "#" is the place in the playlist; other columns are the entity's. */
     std::string text(MusicColumn column) const override;
 
@@ -53,14 +54,23 @@ private:
  */
 class UnresolvedEntity final : public MediaEntity {
 public:
-    UnresolvedEntity(std::string uri, std::string name, std::string artists = {});
+    /**
+     * @p isrc, when the URI names a recording, and @p byMetadata, when the
+     * name and artists describe a track other services can be searched for.
+     */
+    UnresolvedEntity(std::string uri, std::string name, std::string artists = {},
+                     std::string isrc = {}, bool byMetadata = false);
 
     std::string id() const override { return m_uri; }
     std::string uri() const override { return m_uri; }
     std::string name() const override { return m_name; }
     std::string artistNames() const override { return m_artists; }
+    std::string isrc() const override { return m_isrc; }
+    bool        isResolvable() const override { return !m_isrc.empty() || m_byMetadata; }
 
 private:
+    std::string m_isrc;
+    bool        m_byMetadata = false;
     std::string m_uri;
     std::string m_name;
     std::string m_artists;

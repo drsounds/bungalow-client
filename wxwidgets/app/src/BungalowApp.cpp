@@ -369,7 +369,9 @@ void BungalowApp::stopCurrentPlayback() {
 bool BungalowApp::canResolve(const PlayQueueEntry& entry) const {
     if (!m_coordinator) return false;
     if (!entry.uri.empty() && m_coordinator->serviceForUri(entry.uri)) return true;
-    return !entry.isrc.empty();
+    if (!entry.isrc.empty()) return true;
+    // No identifier: the services are asked by title and artist.
+    return entry.uri.empty() && !entry.displayTitle.empty();
 }
 
 void BungalowApp::playContext(PlayContext ctx) {
@@ -413,6 +415,14 @@ void BungalowApp::playFromIndex(int idx, bool chooseService) {
     request.title       = entryTitle(entry);
     request.artist      = entry.displayArtist;
     request.fallbackUri = entry.uri;
+
+    // A version the user picked in a row's expanded area plays on its own service.
+    if (!entry.serviceId.empty()) {
+        if (auto* service = m_coordinator->musicService(entry.serviceId)) {
+            onResolved(idx, m_coordinator->playOn(*service, request));
+            return;
+        }
+    }
 
     // Resolution finishes later, on the UI thread, unless a pick is remembered.
     m_coordinator->resolveAndPlay(request, chooseService,

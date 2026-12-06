@@ -57,6 +57,7 @@ public:
 
     std::string getId() const override   { return kId; }
     std::string getName() const override { return "YouTube"; }
+    std::string getIconPath() const override { return "icons/WebPage.svg"; }
 
     /// The video view, or nullptr before anything was loaded.
     SPMediaView* view() const { return m_player.get(); }

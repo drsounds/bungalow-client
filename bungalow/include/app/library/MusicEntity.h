@@ -108,6 +108,7 @@ class RecordingEntity final : public MusicEntity {public:
     std::string artistNames() const override;
     std::vector<EntityLink> artistLinks() const override;
     int64_t     trackId() const override { return m_trackId; }
+    std::string isrc() const override { return m_recording.isrc; }
     std::string text(MusicColumn column) const override;
 
 private:

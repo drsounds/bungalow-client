@@ -246,7 +246,14 @@ int main() {
         expect(releaseItem.uri(), "musik:upc:upc-b", "a release in a playlist");
         expect(releaseItem.text(MusicColumn::Name), "alpha Songs", "a release in a playlist is named");
         expect(releaseItem.isPlayable() ? "enabled" : "greyed", "greyed", "a release in a playlist does not play");
+        const PlaylistItemRow recordingRef(2, std::make_shared<UnresolvedEntity>("musik:isrc:XX1", "XX1", "", "XX1"));
+        expect(recordingRef.isrc(), "XX1", "a recording ref resolves by its ISRC");
+        expect(recordingRef.isResolvable() ? "yes" : "no", "yes", "a recording ref can be looked up");
+        const PlaylistItemRow nameRef(3, std::make_shared<UnresolvedEntity>("musik:artist:a", "Song", "Band", "", true));
+        expect(nameRef.isResolvable() && nameRef.isrc().empty() ? "yes" : "no", "yes", "a name ref resolves by its metadata");
+        expect(nameRef.artistNames(), "Band", "a name ref keeps its artist");
         const PlaylistItemRow unknown(1, std::make_shared<UnresolvedEntity>("other:thing:1", "Thing"));
+        expect(unknown.isResolvable() ? "yes" : "no", "no", "an unknown ref is not looked up");
         expect(unknown.uri(), "other:thing:1", "an unresolved playlist item keeps its uri");
         expect(unknown.text(MusicColumn::Name), "Thing", "an unresolved playlist item is named");
         expect(unknown.text(MusicColumn::Version), "", "an unresolved playlist item has no music columns");

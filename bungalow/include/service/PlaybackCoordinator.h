@@ -103,6 +103,9 @@ public:
     /// Play @p request on @p service, bypassing resolution.
     Result playOn(MusicService& service, const PlayRequest& request);
 
+    /// The MusicService with this id, or nullptr.
+    MusicService* musicService(const std::string& id) const { return findMusicService(id); }
+
     /// Whether playUri() could play @p uri.
     bool canPlayUri(const std::string& uri) const;
 

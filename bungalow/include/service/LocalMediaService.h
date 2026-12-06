@@ -30,6 +30,7 @@ public:
 
     std::string getId() const override   { return kId; }
     std::string getName() const override { return "Local Files"; }
+    std::string getIconPath() const override { return "icons/MusicFile.svg"; }
 
     // ── MediaService ───────────────────────────────────────────────────────
 

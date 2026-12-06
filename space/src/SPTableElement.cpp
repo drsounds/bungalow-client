@@ -7,6 +7,7 @@
 #include "SPEventArgs.h"   // SPKeyEventArgs
 #include "SPPlaybackEventArgs.h"  // SPTableRowEventArgs
 #include "SPApplicationContext.h"
+#include "SPImage.h"
 
 #include <algorithm>
 #include <chrono>
@@ -87,15 +88,16 @@ namespace space {
 
         // Draw row backgrounds (zebra stripe) then row text
         int rowY = columnY + rowH;
+        const bool expandable = dataSource->supportsRowExpansion();
         for (int i = 0; i < dataSource->getRowCount(); i++) {
-            this->getSkin()->drawTableRow(g, this, i, x, rowY + i * rowH, width, rowH, i);
+            this->getSkin()->drawTableRow(g, this, i, x, rowY + rowTop(i), width, rowH, i);
         }
 
         // Full-view mode: extend zebra stripes into the empty area below the last row
         if (this->fullView) {
             int parentBottom = this->getParentElement()->getAbsoluteBounds().y
                              + this->getParentElement()->getHeight();
-            int emptyY   = rowY + dataSource->getRowCount() * rowH;
+            int emptyY   = rowY + rowTop(dataSource->getRowCount());
             int ghostRow = dataSource->getRowCount();
             if (gradientView) {
                 // Let the skin fill the empty area; otherwise draw a gradient instead of zebra stripes
@@ -124,6 +126,7 @@ namespace space {
         const int numCols = dataSource->getColumnCount();
         for (int i = 0; i < dataSource->getRowCount(); i++) {
             SPColor rowFg = fgColor;
+            const int line = rowY;   // the row's own line; its expanded area follows
             auto *app = SPApplicationContext::current();
             if (!dataSource->isRowPlayable(i)) {
                 rowFg = isDark ? unplayableDark : unplayableLight;
@@ -163,7 +166,7 @@ namespace space {
                     if (filled > 0)
                         g->fillRectangle(barX, barY, filled, barH, SPColor(60, 120, 220, 220));
                 } else {
-                    left = x + (j * columnWidth) + padding;
+                    left = x + (j * columnWidth) + padding + (j == 0 && expandable ? kArrowSlot - padding : 0);
                     const SPFontStyle cellFont("Tahoma", 13, 1, false, false);
                     const CellKey key(i, j);
                     const string markup = dataSource->getMarkupForCell(j, i);
@@ -181,21 +184,119 @@ namespace space {
                     }
                 }
             }
-            rowY += rowH;
+            if (expandable && dataSource->isRowExpandable(i)) {
+                // The arrow in front of the first column, the services' icons at the right end.
+                if (SPImage *arrow = iconFor(g, isRowExpanded(i) ? "icons/ic_expanded.png" : "icons/ic_expand.png"))
+                    g->drawImage(arrow, x + 2, line + 1, 16, 16);
+                int badgeX = x + width - 8 - 16;
+                for (const string& badge : dataSource->getRowBadges(i)) {
+                    if (SPImage *icon = iconFor(g, badge))
+                        g->drawImage(icon, badgeX, line + 2, 14, 14);
+                    badgeX -= 18;
+                }
+                if (isRowExpanded(i))
+                    paintDetails(g, i, x, line + rowH, width, rowFg);
+            }
+            rowY += rowSpan(i);
         }
         // Forget the cells of rows that are gone.
         if (!m_cells.empty())
             m_cells.erase(m_cells.lower_bound(CellKey(dataSource->getRowCount(), 0)), m_cells.end());
 
         if (m_dropIndex >= 0) {
-            const int lineY = m_firstRowY + m_dropIndex * rowH;
+            const int lineY = m_firstRowY + rowTop(m_dropIndex);
             g->fillRectangle(x, lineY - 1, width, 2, SPColor(99, 149, 234, 255));
         }
     }
 
     int SPTableElement::rowAtY(int absoluteY) const {
-        const int row = (absoluteY - m_firstRowY) / kRowH;
-        return row >= 0 && dataSource && row < dataSource->getRowCount() ? row : -1;
+        return locate(absoluteY);
+    }
+
+    // ── Expansion ────────────────────────────────────────────────────────────
+    int SPTableElement::detailHeight(int row) const {
+        if (!dataSource || !isRowExpanded(row) || !dataSource->isRowExpandable(row)) return 0;
+        const int lines = static_cast<int>(dataSource->getRowDetails(row).size());
+        return lines > 0 ? lines * kDetailLineH + 2 * kDetailPad : 0;
+    }
+
+    int SPTableElement::rowTop(int row) const {
+        int top = row * kRowH;
+        for (int open : m_expanded) {
+            if (open >= row) break;
+            top += detailHeight(open);
+        }
+        return top;
+    }
+
+    int SPTableElement::locate(int absoluteY, bool *inDetail) const {
+        if (inDetail) *inDetail = false;
+        if (!dataSource) return -1;
+        int offset = absoluteY - m_firstRowY;
+        if (offset < 0) return -1;
+        const int rowCnt = dataSource->getRowCount();
+        // Rows before the first open one are all kRowH tall.
+        int row = 0;
+        int top = 0;
+        for (int open : m_expanded) {
+            if (open >= rowCnt) break;
+            const int plain = open - row;   // rows of kRowH from row up to the open one
+            if (offset < top + plain * kRowH) break;
+            top += plain * kRowH;
+            row = open;
+            const int span = rowSpan(open);
+            if (offset < top + span) {
+                if (inDetail) *inDetail = offset >= top + kRowH;
+                return open;
+            }
+            top += span;
+            row = open + 1;
+        }
+        row += (offset - top) / kRowH;
+        return row < rowCnt ? row : -1;
+    }
+
+    void SPTableElement::setRowExpanded(int row, bool expanded) {
+        if (!dataSource || row < 0 || row >= dataSource->getRowCount()) return;
+        if (expanded) {
+            if (!dataSource->isRowExpandable(row) || isRowExpanded(row)) return;
+            m_expanded.insert(row);
+            dataSource->rowExpanded(row);
+        } else if (!m_expanded.erase(row)) {
+            return;
+        }
+        invalidate();
+    }
+
+    SPImage *SPTableElement::iconFor(SPGraphicsContext *g, const string& path) {
+        if (path.empty()) return nullptr;
+        auto found = m_icons.find(path);
+        if (found == m_icons.end())
+            found = m_icons.emplace(path, std::unique_ptr<SPImage>(g->loadImage(path))).first;  // null: don't retry
+        return found->second.get();
+    }
+
+    // The area under an open row: a darker, rounded band with a border, and one line per detail.
+    void SPTableElement::paintDetails(SPGraphicsContext *g, int row, int x, int y, int width, const SPColor& color) {
+        const vector<SPTableDataSource::Detail> details = dataSource->getRowDetails(row);
+        if (details.empty()) return;
+        const bool dark = getColorScheme() == SP_COLOR_SCHEME_DARK;
+        const int height = static_cast<int>(details.size()) * kDetailLineH + 2 * kDetailPad;
+        const int left = x + 6, bandW = width - 12, radius = 6;
+        g->fillRoundedRectangle(left, y, bandW, height, radius, dark ? SPColor(0, 0, 0, 90) : SPColor(0, 0, 0, 30));
+        g->drawRoundedRectangle(left, y, bandW, height, radius, dark ? SPColor(255, 255, 255, 45) : SPColor(0, 0, 0, 70));
+
+        const SPFontStyle font("Tahoma", 12, 1, false, false);
+        int lineY = y + kDetailPad;
+        for (const auto& detail : details) {
+            int textX = left + 12;
+            if (SPImage *icon = iconFor(g, detail.icon)) {
+                g->drawImage(icon, textX + (kArrowSlot - 15), lineY + 2, 14, 14);
+            }
+            textX += kArrowSlot + 8;
+            g->drawString(detail.text, font, color, textX, lineY + 1, bandW - (textX - left) - 8, kDetailLineH);
+            lineY += kDetailLineH;
+        }
     }
 
     int SPTableElement::dropIndexAtY(int absoluteY) const {
@@ -203,16 +304,19 @@ namespace space {
         const int rowCount = dataSource->getRowCount();
         const int offset = absoluteY - m_firstRowY;
         if (offset <= 0) return 0;
-        const int row = offset / kRowH;
-        if (row >= rowCount) return rowCount;
-        return row + ((offset % kRowH) >= kRowH / 2 ? 1 : 0);
+        const int row = locate(absoluteY);
+        if (row < 0) return rowCount;
+        // Over an open row's area the line goes below the row; elsewhere by the row's middle.
+        const int into = offset - rowTop(row);
+        return row + (into >= kRowH / 2 ? 1 : 0);
     }
 
     // ── Links ────────────────────────────────────────────────────────────────
     const SPTableCell *SPTableElement::cellAt(int x, int y, CellKey *key) const {
         if (m_cells.empty() || m_columnWidth <= 0 || x < m_paintX) return nullptr;
-        const int row = rowAtY(y);
-        if (row < 0) return nullptr;
+        bool inDetail = false;
+        const int row = locate(y, &inDetail);
+        if (row < 0 || inDetail) return nullptr;
         const CellKey found(row, (x - m_paintX) / m_columnWidth);
         const auto it = m_cells.find(found);
         if (it == m_cells.end()) return nullptr;
@@ -253,11 +357,19 @@ namespace space {
             }
         }
 
-        int relY   = me->getY() - m_firstRowY;
-        int rowIdx = relY / kRowH;
+        bool inDetail = false;
+        int rowIdx = locate(me->getY(), &inDetail);
         int rowCnt = dataSource->getRowCount();
 
         if (rowIdx < 0 || rowIdx >= rowCnt) return;
+
+        // The arrow opens or closes the row's area; it doesn't select.
+        if (me->getButton() == 0 && !inDetail && dataSource->supportsRowExpansion() &&
+            dataSource->isRowExpandable(rowIdx) &&
+            me->getX() >= m_paintX && me->getX() < m_paintX + kArrowSlot) {
+            setRowExpanded(rowIdx, !isRowExpanded(rowIdx));
+            return;
+        }
 
         // ── Right-click → select row + fire "rowrightclicked" ─────────────
         if (me->getButton() == 1) {
@@ -281,9 +393,15 @@ namespace space {
             now - m_lastClickTime).count();
 
         if (rowIdx == m_lastClickRow && elapsedMs < kDblClickMs) {
-            // Double-click confirmed on same row → dispatch "rowdblclicked"
-            auto* dblArgs = new SPTableRowEventArgs(rowIdx);
-            this->dispatchEvent("rowdblclicked", dblArgs, this);
+            // Double-click confirmed on same row → dispatch "rowdblclicked",
+            // or "rowdetaildblclicked" when it was on a line of the open area.
+            int detail = -1;
+            if (inDetail) {
+                const int into = me->getY() - m_firstRowY - rowTop(rowIdx) - kRowH - kDetailPad;
+                detail = std::max(0, into / kDetailLineH);
+            }
+            auto* dblArgs = new SPTableRowEventArgs(rowIdx, detail);
+            this->dispatchEvent(inDetail ? "rowdetaildblclicked" : "rowdblclicked", dblArgs, this);
             delete dblArgs;
             m_lastClickRow  = -1;
             m_lastClickTime = ClockType::time_point{};
@@ -419,6 +537,7 @@ namespace space {
         m_selectedRows.erase(m_selectedRows.lower_bound(rowCnt), m_selectedRows.end());
         if (m_anchorRow >= rowCnt) m_anchorRow = rowCnt - 1;
         if (m_cursorRow >= rowCnt) m_cursorRow = rowCnt - 1;
+        m_expanded.erase(m_expanded.lower_bound(rowCnt), m_expanded.end());
     }
 
     void SPTableElement::selectAll() {

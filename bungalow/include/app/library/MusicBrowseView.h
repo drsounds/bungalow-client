@@ -110,6 +110,8 @@ namespace space {
              * row, which also lets a row without a local file try the others.
              */
             void playFrom(Page& page, int row, bool chooseService = false);
+            /** Play the row on the music service @p serviceId only. */
+            void playOnService(Page& page, int row, const std::string& serviceId);
 
             /** Optional entries of trackContextMenu(). */
             enum TrackMenuFlags : unsigned {
@@ -133,6 +135,7 @@ namespace space {
         private:
             Page* pageFor(SPObject* sender);
             int onRowDblClicked(SPObject* sender, SPEventArgs* args);
+            int onRowDetailDblClicked(SPObject* sender, SPEventArgs* args);
             int onRowRightClicked(SPObject* sender, SPEventArgs* args);
             int onToolButtonClicked(SPObject* sender, SPEventArgs* args);
             // Repaints the tables when track availability arrives.

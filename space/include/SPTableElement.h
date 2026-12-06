@@ -6,6 +6,7 @@
 #include <chrono>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@ class SPTableDataSource;
 class SPKeyEventArgs;
 class SPTableRow;
 class SPTableColumnHeader;
+class SPImage;
 /**
  * A table of rows from a data source.
  *
@@ -35,6 +37,15 @@ class SPTableColumnHeader;
  * range from the anchor; Ctrl+Up/Down move the cursor without selecting, and
  * Ctrl+Space picks the cursor row; Ctrl+A selects everything. Only the table
  * last clicked takes keys (see keyTarget).
+ *
+ * Expansion: a data source that supportsRowExpansion() gives its expandable
+ * rows an arrow (ic_expand.png / ic_expanded.png) in front of the first
+ * column. Clicking it opens an area under the row, on a darker background
+ * with a rounded border, holding the lines getRowDetails() gives. Rows may
+ * therefore differ in height; use rowAtY() and rowTop(), not a fixed height.
+ *
+ * Double-clicking a line of the expanded area dispatches "rowdetaildblclicked"
+ * (SPTableRowEventArgs with getDetail()) instead of "rowdblclicked".
  *
  * Delete: a table with a delete handler (setDeleteHandler) removes the
  * selected rows on Delete (Backspace on macOS), after the confirm callback
@@ -93,7 +104,14 @@ class SPTableElement : public SPElement, public SPDropTarget
             m_showCursor = false;
             invalidate();
         }
+        /// The row whose line or expanded area is at the window y, or -1.
         int rowAtY(int absoluteY) const;
+        /// Whether the row's expanded area is open.
+        bool isRowExpanded(int row) const { return m_expanded.count(row) > 0; }
+        /// Opens or closes the row's expanded area, if it has one.
+        void setRowExpanded(int row, bool expanded);
+        /// The y of the row's top below the first row's top, in pixels.
+        int rowTop(int row) const;
         int dropIndexAtY(int absoluteY) const;
         void setDropIndex(int index) {
             if (m_dropIndex == index) return;
@@ -155,8 +173,20 @@ class SPTableElement : public SPElement, public SPDropTarget
         static constexpr size_t kMaxHistory = 100;
         static SPTableElement *s_keyTarget;
         int m_firstRowY  = 0;  // screen y of first data row (set during paint)
+        std::set<int> m_expanded;  // rows whose area is open
+        std::map<string, std::unique_ptr<SPImage>> m_icons; // by path; null when it failed to load
+        SPImage *iconFor(SPGraphicsContext *g, const string& path);
+        /// Height of the row's expanded area, 0 when closed.
+        int detailHeight(int row) const;
+        int rowSpan(int row) const { return kRowH + detailHeight(row); }
+        /// Row and whether the y is in its expanded area; row -1 when none.
+        int locate(int absoluteY, bool *inDetail = nullptr) const;
+        void paintDetails(SPGraphicsContext *g, int row, int x, int y, int width, const SPColor& color);
+        static constexpr int kDetailLineH = 18;
+        static constexpr int kDetailPad   = 4;
+        static constexpr int kArrowSlot   = 20;  // width of the arrow before the first column
         int m_dropIndex = -1;
-        static const int kRowH = 18;
+        static constexpr int kRowH = 18;
 
         // A left press on a selected row, which becomes a drag once the
         // pointer has moved far enough.
