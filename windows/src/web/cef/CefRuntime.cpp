@@ -52,6 +52,25 @@ private:
     IMPLEMENT_REFCOUNTING(NavigateHandler);
 };
 
+// Implements window.bungalowPlayer.post(message) in the renderer.
+class PlayerPostHandler : public CefV8Handler {
+public:
+    bool Execute(const CefString&, CefRefPtr<CefV8Value>, const CefV8ValueList& arguments,
+                 CefRefPtr<CefV8Value>&, CefString& exception) override {
+        if (arguments.size() != 1 || !arguments[0]->IsString()) {
+            exception = "bungalowPlayer.post(message) expects a string";
+            return true;
+        }
+        CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(kPlayerMessage);
+        message->GetArgumentList()->SetString(0, arguments[0]->GetStringValue());
+        CefV8Context::GetCurrentContext()->GetFrame()->SendProcessMessage(PID_BROWSER, message);
+        return true;
+    }
+
+private:
+    IMPLEMENT_REFCOUNTING(PlayerPostHandler);
+};
+
 // The CefApp for every process: registers sp:// everywhere and installs the
 // JavaScript bridge in app renderers.
 class BungalowCefApp : public CefApp, public CefRenderProcessHandler {
@@ -72,12 +91,16 @@ public:
         // Inaktiverar DirectWrite
         command_line->AppendSwitch("disable-direct-write");
         command_line->AppendSwitch("off-screen-rendering-enabled");
+        // Playback is started by the client's own controls, which the page
+        // doesn't see as a user gesture.
+        command_line->AppendSwitchWithValue("autoplay-policy", "no-user-gesture-required");
     }
     void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extraInfo) override {
         if (extraInfo && extraInfo->HasKey(kStartupScriptKey))
             m_startupScripts[browser->GetIdentifier()] = {
                 extraInfo->GetString(kStartupScriptKey),
-                extraInfo->HasKey(kSiteBrowserKey) && extraInfo->GetBool(kSiteBrowserKey)};
+                extraInfo->HasKey(kSiteBrowserKey) && extraInfo->GetBool(kSiteBrowserKey),
+                extraInfo->HasKey(kPlayerBrowserKey) && extraInfo->GetBool(kPlayerBrowserKey)};
     }
 
     void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override {
@@ -92,6 +115,15 @@ public:
 
         CefRefPtr<CefV8Value> result;
         CefRefPtr<CefV8Exception> error;
+        if (script->second.playerBrowser) {
+            // Only the player page itself, not the YouTube frame inside it.
+            if (!frame->IsMain()) return;
+            CefRefPtr<CefV8Value> player = CefV8Value::CreateObject(nullptr, nullptr);
+            player->SetValue("post", CefV8Value::CreateFunction("post", new PlayerPostHandler()),
+                             V8_PROPERTY_ATTRIBUTE_READONLY);
+            context->GetGlobal()->SetValue("bungalowPlayer", player, V8_PROPERTY_ATTRIBUTE_READONLY);
+            return;
+        }
         if (script->second.siteBrowser) {
             if (frame->IsMain() && !script->second.script.empty())
                 context->Eval(script->second.script, url, 0, result, error);
@@ -111,6 +143,7 @@ private:
     struct StartupScript {
         CefString script;
         bool siteBrowser = false;
+        bool playerBrowser = false;
     };
 
     // Browser id -> startup script. Renderer main thread only.

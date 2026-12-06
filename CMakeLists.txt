@@ -457,6 +457,24 @@ if(BUILD_TESTING)
         target_link_libraries(bungalow-production-test PRIVATE SQLite3::SQLite3)
         add_test(NAME bungalow-production-test COMMAND bungalow-production-test)
 
+        add_executable(bungalow-youtube-test
+            bungalow/tests/YouTubeTest.cpp
+            bungalow/src/app/catalogue/CatalogueUri.cpp
+            bungalow/src/app/youtube/YouTubeMusicService.cpp
+            bungalow/src/app/youtube/YouTubeSearch.cpp
+            bungalow/src/app/youtube/YouTubeSearchProvider.cpp
+            bungalow/src/models/SPSession.cpp
+            bungalow/src/service/HttpClient.cpp
+            bungalow/src/service/MediaService.cpp
+            bungalow/src/service/MusicService.cpp
+            bungalow/src/service/SessionCipher.cpp)
+        target_include_directories(bungalow-youtube-test PRIVATE bungalow/include space/include)
+        target_link_libraries(bungalow-youtube-test PRIVATE nlohmann_json::nlohmann_json)
+        if(WIN32)
+            target_link_libraries(bungalow-youtube-test PRIVATE crypt32 winhttp)
+        endif()
+        add_test(NAME bungalow-youtube-test COMMAND bungalow-youtube-test)
+
         add_executable(bungalow-service-test
             bungalow/tests/ServiceTest.cpp
             bungalow/src/Database.cpp

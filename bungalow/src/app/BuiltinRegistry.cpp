@@ -11,6 +11,7 @@
 #include "app/settings/SettingsFeature.h"
 #include "app/start/StartFeature.h"
 #include "app/web/WebConcept.h"
+#include "app/youtube/YouTubeConcept.h"
 
 #include "concept/ConceptManager.h"
 #include "feature/FeatureManager.h"
@@ -23,6 +24,9 @@ void registerBuiltins(feature::FeatureManager& features, concepts::ConceptManage
     features.registerAspect(std::make_unique<SettingsFeature>());
     concepts.registerAspect(std::make_unique<LibraryConcept>());
     concepts.registerAspect(std::make_unique<MusicConcept>());
+    // Before the catalogues: they share a worker, and a slow one would hold
+    // up the video search.
+    concepts.registerAspect(std::make_unique<youtube::YouTubeConcept>());
     concepts.registerAspect(std::make_unique<CatalogueConcept>());
     features.registerAspect(std::make_unique<DownloadsFeature>());
     features.registerAspect(std::make_unique<AccountsFeature>());

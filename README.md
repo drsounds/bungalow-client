@@ -46,6 +46,24 @@ directly.
 
 HTTP requests use WinHTTP on Windows and need the `curl` command elsewhere.
 
+## YouTube
+
+On builds with CEF (see below), tracks can be streamed from YouTube. The video
+plays in the Now Playing area at the bottom of the sidebar, below the track
+title.
+
+* YouTube has no ISRC lookup, so it is searched for the artist and title. The
+  "Play with..." chooser lists the top five videos; "Always play with" remembers
+  the one you picked.
+* Because any titled track can be searched for, recordings with an ISRC but no
+  local file are no longer greyed out, and resolving a track sends its artist and title to
+  YouTube.
+* Searches read YouTube's public results page. You can enter a YouTube Data API
+  key in Settings under **YouTube Data API Key** to use the API instead.
+* The search view lists up to eight videos for a query, under **Videos**.
+  Double-click one to play it.
+* `bungalow:youtube:<video id>` plays a particular video.
+
 ## Building
 
 Required libraries:

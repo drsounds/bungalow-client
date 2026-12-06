@@ -7,6 +7,11 @@
 #include "SPElement.h"
 #include "Database.h"
 #include "service/LocalMediaService.h"
+#ifdef BUNGALOW_CEF
+#include "app/youtube/YouTubeMusicService.h"
+#include "web/CefRuntime.h"
+#include <shellapi.h>
+#endif
 #include "models/SPPlayable.h"
 #include "models/SPPlayableTrack.h"
 #include "models/SPTrack.h"
@@ -172,10 +177,13 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
         m_python->loadDirectory(std::filesystem::path(space::platform::homeDir()) / "Bungalow", *m_plugins,
                                 space::plugin::PluginSource::External);
     }
+    // Last, so the services with an exact match come first in the chooser.
+    registerYouTube();
     m_resolutionStore = std::make_unique<space::service::ResolutionStore>(m_database->handle());
     m_coordinator = std::make_unique<PlaybackCoordinator>(m_services, m_resolutionStore.get());
     m_coordinator->setExecutors(m_worker->executor(), ui);
     m_coordinator->setChooser(chooseServiceMatch);
+    m_coordinator->addActiveServiceListener([this](MediaService* service) { followService(service); });
     m_availability = std::make_shared<space::service::AvailabilityResolver>(m_services, m_worker->executor(), ui);
 
     // Global URI entity store: views render the JSON-cached entity at once
@@ -269,6 +277,8 @@ void BungalowApp::shutdown() {
     if (space::SPApplicationContext::current() == this)
         space::SPApplicationContext::setCurrent(nullptr);
     stopCurrentPlayback();
+    followService(nullptr);
+    m_youtube = nullptr;
     // Nothing may post to the worker once it is gone, and the services must
     // outlive the lookups it is running.
     m_coordinator.reset();
@@ -282,6 +292,62 @@ void BungalowApp::shutdown() {
     m_resolutionStore.reset();
     m_queueEntries.clear();
     m_queueIndex = -1;
+}
+
+// YouTube plays in an embedded browser, so it needs a build with CEF.
+void BungalowApp::registerYouTube() {
+#ifdef BUNGALOW_CEF
+    if (!space::web::CefRuntime::isInitialized()) return;
+    space::app::youtube::YouTubeMusicService::Config config;
+    config.createPlayer = [this](space::SPYouTubePlayer::Callbacks callbacks) {
+        return space::createEmbeddedYouTubePlayer(m_windowElement, std::move(callbacks));
+    };
+    config.apiKey = [] { return std::string(space::views::ConfigView::getYouTubeApiKey()); };
+    config.background = m_worker->executor();
+    config.ui = m_uiExecutor;
+    config.openUrl = [](const std::string& url) {
+        const std::wstring wide = std::filesystem::u8path(url).wstring();
+        ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    };
+    auto service = std::make_unique<space::app::youtube::YouTubeMusicService>(std::move(config));
+    m_youtube = m_services.registerService(std::move(service));
+#endif
+}
+
+space::SPMediaView* BungalowApp::getMediaView() {
+#ifdef BUNGALOW_CEF
+    if (m_hasCurrent && m_youtube && getActiveService() == m_youtube) return m_youtube->view();
+#endif
+    return nullptr;
+}
+
+void BungalowApp::followService(MediaService* service) {
+    if (m_listened) m_listened->removePlaybackListener(this);
+    m_listened = service;
+    if (m_listened) m_listened->addPlaybackListener(this);
+}
+
+void BungalowApp::onStateChanged(MediaService::PlaybackState state) {
+    const bool playing = state == MediaService::PlaybackState::Playing;
+    if (!m_hasCurrent || playing == m_isPlaying) return;
+    if (!playing && state != MediaService::PlaybackState::Paused) return;
+    m_isPlaying = playing;
+    if (playing)
+        startPositionTimer();
+    else
+        stopPositionTimer();
+    dispatchPlaybackChanged();
+}
+
+// A failure after the track started, such as a video that turned out to be
+// unplayable. Failures while loading are reported through onResolved().
+void BungalowApp::onError(const std::string& message) {
+    if (!m_hasCurrent) return;
+    stopPositionTimer();
+    m_hasCurrent = false;
+    m_isPlaying  = false;
+    showError(message);
+    dispatchPlaybackChanged();
 }
 
 void BungalowApp::startPositionTimer() {
@@ -393,8 +459,11 @@ void BungalowApp::playFromIndex(int idx, bool chooseService) {
     request.trackId     = entry.trackId;
     request.isrc        = entry.isrc;
     request.title       = entryTitle(entry);
+    // A bare recording shows its ISRC as the title, which isn't one to search for.
+    if (request.title == request.isrc) request.title.clear();
     request.artist      = entry.displayArtist;
     request.fallbackUri = entry.uri;
+    request.exact       = entry.exact;
 
     // Resolution finishes later, on the UI thread, unless a pick is remembered.
     m_coordinator->resolveAndPlay(request, chooseService,
@@ -512,6 +581,25 @@ void BungalowApp::playUri(const std::string& uri) {
     playContext(std::move(ctx));
 }
 
+void BungalowApp::playItem(const std::string& uri, const std::string& title) {
+    int64_t trackId = 0;
+    // Tracks and recordings bring their own names.
+    if (title.empty() || parseTrackUri(uri, trackId) || PlaybackCoordinator::requestForContentUri(uri)) {
+        playUri(uri);
+        return;
+    }
+
+    PlayQueueEntry e;
+    e.displayTitle = title;
+    e.uri          = uri;
+    e.exact        = true;
+
+    PlayContext ctx;
+    ctx.entries.push_back(std::move(e));
+    ctx.startIndex = 0;
+    playContext(std::move(ctx));
+}
+
 bool BungalowApp::canPlayUri(const std::string& uri) const {
     int64_t trackId = 0;
     return parseTrackUri(uri, trackId) || (m_coordinator && m_coordinator->canPlayUri(uri));
@@ -587,8 +675,9 @@ void BungalowApp::onPositionTimer() {
 
     if (MediaService* svc = getActiveService()) {
         m_positionMs = svc->getPositionMs();
-        if (m_durationMs == 0)
-            m_durationMs = svc->getDurationMs();
+        // Streams only learn the duration after starting, and may revise it.
+        if (const int duration = svc->getDurationMs(); duration > 0)
+            m_durationMs = duration;
     } else {
         m_positionMs += 500;
     }

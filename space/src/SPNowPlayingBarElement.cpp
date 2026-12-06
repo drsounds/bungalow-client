@@ -6,6 +6,8 @@
 #include "SPPlaybackEventArgs.h"
 #include "SPApplicationContext.h"
 #include "SPNowPlayingBarHeaderElement.h"
+#include "SPMediaSurfaceElement.h"
+#include <algorithm>
 #ifdef BUNGALOW_ENABLE_PLAYER_CANVAS
 #include "SPPlayerCanvasElement.h"
 #endif
@@ -38,6 +40,10 @@ this->appendChild(m_header);
         this,
         nullptr
     );
+#else
+    m_mediaSurface = new SPMediaSurfaceElement(this);
+    m_mediaSurface->setFlex(1);
+    this->appendChild(m_mediaSurface);
 #endif
 
     // ── Subscribe to playback events ───────────────────────────────────────
@@ -52,6 +58,7 @@ this->appendChild(m_header);
 
 SPNowPlayingBarElement::~SPNowPlayingBarElement() {
     delete m_header;
+    delete m_mediaSurface;
 #ifdef BUNGALOW_ENABLE_PLAYER_CANVAS
     delete m_playerCanvas;
 #endif
@@ -73,12 +80,22 @@ int SPNowPlayingBarElement::onPlaybackChanged(SPObject* /*sender*/, SPEventArgs*
 }
 
 void SPNowPlayingBarElement::pack() {
-    // The image view below the header is square (1:1 with the pane's
-    // width), so the bar's total height tracks the width plus whatever
-    // room the heading needs. Set the height before delegating to the
-    // vbox layout so the flex image view is sized against the new height.
-    int headerHeight = m_header ? m_header->getHeight() : 0;
-    this->setHeight(this->getWidth() + headerHeight);
+    // The area below the header is square (1:1 with the pane's width), so the
+    // bar's total height tracks the width plus whatever room the heading needs.
+    const int headerHeight = (m_header ? m_header->getHeight() : 0) + this->getGap();
+    SPElement* parent = this->getParentElement();
+    int cover = this->getWidth();
+    if (parent && parent->getHeight() > 0)
+        cover = (std::min)(cover, (std::max)(0, parent->getHeight() - headerHeight - kMinHeightAbove));
+    if (this->getHeight() != headerHeight + cover) {
+        this->setHeight(headerHeight + cover);
+        // The sidebar laid itself out with the old height: do it again, which
+        // comes back here with the new one.
+        if (parent) {
+            parent->pack();
+            return;
+        }
+    }
     SPVBoxElement::pack();
 }
 

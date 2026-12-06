@@ -19,6 +19,10 @@ struct PlayRequest {
     /// track it is played directly.
     std::string fallbackUri;
     int         durationMs = 0;
+    /// fallbackUri is the very item the user picked, such as a video in the
+    /// search results: it is played without lookups, chooser or remembered
+    /// pick, unless the chooser is asked for.
+    bool        exact = false;
 
     /// Stable identity under which a "Play with…" pick is remembered when the
     /// request has no library track: the ISRC, else the fallback URI, else
