@@ -203,7 +203,7 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     space::SPColor tintColor(100, 127, 255, 127);
     short colorScheme          = SP_COLOR_SCHEME_DARK;
     bool  glossy               = false;
-    std::string skinType       = "modern";
+    std::string skinType       = "frutigeraero.skin";
     bool  fullWidthAddressBar  = true;
     float aeroHue              = 200.0f;
     float aeroSaturation       = 0.0f;

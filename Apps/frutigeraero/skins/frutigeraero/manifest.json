@@ -1,0 +1,10 @@
+{
+    "BundleType": "Skin",
+    "BundleIdentifier": "frutigeraero.skin",
+    "SkinName": {
+        "en": "Frutiger Aero Skin"
+    },
+    "SkinDescription": {
+        "en": "A Frutiger Aero skin for the application."
+    }
+}

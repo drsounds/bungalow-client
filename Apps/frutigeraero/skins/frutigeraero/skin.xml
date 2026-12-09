@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Modern skin stylesheet.
+
+    slice="x1,y1;x2,y2"        sprite corners in skin.png (end exclusive)
+    nine-patch="l,t,r,b"       fixed borders; the centre stretches
+    value="$name"              named colour, resolved for dark/light mode
+    value="url(#id)"           image resource
+    name="color"               label colour for buttons and checkboxes
+
+    Painted sprites (buttons, header, footer, tab bar, ...) look the same in
+    dark and light mode; only the hue/saturation/lightness sliders colorize
+    them. Dark/light mode only switches the named background colours of
+    content areas. Opt a resource out of tinting with tint="false", or adjust
+    the minimum saturation with tint-saturation="0.35".
+-->
+<skin>
+    <name>Modern Skin</name>
+    <description>A modern skin for the application.</description>
+    <author>Alexander Forselius</author>
+    <resources>
+        <image src="sp://frutigeraero/skins/frutigeraero/images/skin.png" id="skin" />
+        <!-- Labels on painted sprites look the same in both modes. -->
+        <color name="button">
+            <state mode="dark" foreground="#1a1a1a" />
+            <state mode="light" foreground="#1a1a1a" />
+        </color>
+        <color name="button-active">
+            <state mode="dark" foreground="#f4f4f4" />
+            <state mode="light" foreground="#f4f4f4" />
+        </color>
+        <color name="selection">
+            <state mode="dark" background="#1b7fa0" />
+            <state mode="light" background="#4fc3e8" />
+        </color>
+        <color name="row-alt">
+            <state mode="dark" background="#3d3d3d" />
+            <state mode="light" background="#f0f0f0" />
+        </color>
+        <color name="label">
+            <state mode="dark" foreground="#dddddd" />
+            <state mode="light" foreground="#222222" />
+        </color>
+        <color name="primary">
+            <state mode="dark" background="#00eeff" foreground="#0088aa" />
+            <state mode="light" background="#00eeff" foreground="#0088aa" />
+        </color>
+        <color name="viewstack">
+            <state mode="dark" foreground="#aaaaaa" background="#363636" />
+            <state mode="light" background="#fafafa" foreground="#000000" />
+        </color>
+        <color name="sidebar">
+            <state mode="dark" foreground="#bbbbbb" background="#363636" />
+            <state mode="light" background="#fafafa" foreground="#000000" />
+        </color>
+    </resources>
+    <selector match="sp-viewstack">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-view">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-tabbarview">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-appview">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-spiderview">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-spaceview">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-tabstack">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="#body">
+        <property name="background" value="$sidebar" />
+    </selector>
+    <selector match="sp-sidebar">
+        <property name="background" value="$sidebar" />
+    </selector>
+    <selector match="sp-nowplayingbar">
+        <property name="background" value="$sidebar" />
+    </selector>
+    <selector match="sp-nowplayingbarheader">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="32,64;80,80"
+            nine-patch="1,1,1,1"
+        />
+    </selector>
+    <selector match="#leftSidebar">
+        <property name="background" value="$sidebar" />
+    </selector>
+    <!-- Lists: zebra table rows and pill-shaped tree selection. -->
+    <selector match="sp-table-row" state="even">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-table-row" state="odd">
+        <property name="background" value="$row-alt" />
+    </selector>
+    <selector match="sp-table-row" state="selected">
+        <property name="background" value="$selection" />
+    </selector>
+    <!-- Empty area below the last row of a table. -->
+    <selector match="sp-table">
+        <property name="background" value="$viewstack" />
+    </selector>
+    <selector match="sp-table-header">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="32,64;80,80"
+            nine-patch="1,1,1,1"
+        />
+    </selector>
+    <selector match="sp-treeitem" state="selected">
+        <property name="background" value="$selection" />
+        <property name="radius" value="6" />
+    </selector>
+    <selector match="sp-treeitem" state="hover">
+        <property name="background" value="$row-alt" />
+        <property name="radius" value="6" />
+    </selector>
+    <!-- Pill button: 46x14 sprite. Like Android nine-patch, the 5x4 corners are
+         drawn 1:1, the edges only stretch along their length and the centre
+         takes up the rest. -->
+    <selector match="sp-button">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="33,81;79,95"
+            nine-patch="5,4,5,4"
+        />
+        <property name="color" value="$button" />
+    </selector>
+    <!-- Vertical scrollbar, 16px wide. The buttons' sprites set their height;
+         overflow is how far the concave bottom of the top button and top of
+         the bottom button reach over the track. The track runs under them and
+         the round thumb travels into the overflow, nestling in the caps. -->
+    <selector match="sp-scrollbar::vertical::top">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="80,112;96,128"
+            nine-patch="2,2,5,2"
+        />
+        <property name="overflow" value="4" />
+    </selector>
+    <selector match="sp-scrollbar::vertical::bottom">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="80,144;96,160"
+            nine-patch="2,5,2,2"
+        />
+        <property name="overflow" value="4" />
+    </selector>
+    <selector match="sp-scrollbar::vertical::space">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="80,128;96,144"
+            nine-patch="1,0,0,1"
+        />
+    </selector>
+    <!-- The thumb's sprite height is its minimum height; taller thumbs
+         stretch the middle row so both round caps keep their shape. -->
+    <selector match="sp-scrollbar::vertical::thumb">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="96,128;111,143"
+            nine-patch="2,7,2,7"
+        />
+    </selector>
+    <selector match="sp-button" state="active">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="33,97;79,111"
+            nine-patch="5,4,5,4"
+        />
+        <property name="color" value="$button-active" />
+    </selector>
+    <!-- Text field: 2px border + inner shadow on top/left, 1px highlight on
+         bottom/right. padding insets the native edit control so the bevel shows. -->
+    <selector match="sp-input">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="96,80;128,96"
+            nine-patch="3,4,1,1"
+        />
+        <property name="padding" value="3,4,1,1" />
+    </selector>
+    <!-- Checkbox: 16x16 box drawn at the left of the element. -->
+    <selector match="sp-checkbox">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="80,80;96,96"
+            nine-patch="2,2,1,1"
+        />
+        <property name="color" value="$label" />
+    </selector>
+    <selector match="sp-checkbox" state="checked">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="80,96;96,112"
+            nine-patch="2,2,1,1"
+        />
+        <property name="color" value="$label" />
+    </selector>
+    <selector match="sp-appheader">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="32,0;128,64"
+            nine-patch="2,2,2,2"
+        />
+    </selector>
+    <selector match="sp-appfooter">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="128,0;184,32"
+            nine-patch="2,2,2,2"
+        />
+    </selector>
+    <selector match="sp-tabbar">
+        <property
+            name="skin"
+            value="url(#skin)"
+            slice="32,64;80,80"
+            nine-patch="1,1,1,1"
+        />
+    </selector>
+    <!-- Unselected tabs have no sprite and show the tab bar through. -->
+    <selector match="sp-tabbar-tab" state="selected">
+        <property
+            name="background"
+            value="$viewstack"
+        />
+    </selector>
+</skin>

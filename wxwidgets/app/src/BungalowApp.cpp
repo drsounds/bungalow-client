@@ -188,7 +188,7 @@ bool BungalowApp::OnInit(){
     space::SPColor tintColor(100, 127, 255, 127);
     short colorScheme          = SP_COLOR_SCHEME_DARK;
     bool  glossy               = false;
-    std::string skinType       = "modern";    // default on first run
+    std::string skinType       = "frutigeraero.skin";    // default on first run
     bool  fullWidthAddressBar  = true;
     float aeroHue              = 200.0f;
     float aeroSaturation       = 0.0f;

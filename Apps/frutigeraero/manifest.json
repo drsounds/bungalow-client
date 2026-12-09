@@ -1,0 +1,10 @@
+{
+    "BundleType": "Application",
+    "BundleIdentifier": "frutigeraero",
+    "AppName": {
+        "en": "Frutiger Aero Theme"
+    },
+    "AppDescription": {
+        "en": "A frutiger aero theme for the application."
+    }
+}

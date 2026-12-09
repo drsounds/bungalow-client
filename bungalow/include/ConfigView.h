@@ -102,7 +102,7 @@ private:
     short  m_pendingScheme             = SP_COLOR_SCHEME_LIGHT;
     bool   m_pendingGlossy             = false;
     bool   m_pendingDeveloperMode      = false;
-    string m_pendingSkinType           = "modern";
+    string m_pendingSkinType           = "frutigeraero.skin";
     bool   m_pendingFullWidthAddressBar = true;
     bool   m_pendingForceExternalLinks = false;
 
