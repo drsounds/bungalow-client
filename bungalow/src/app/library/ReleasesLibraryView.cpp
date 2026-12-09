@@ -26,7 +26,7 @@ void ReleasesLibraryView::reload() {
 }
 
 void ReleasesLibraryView::onActivate(Page &page, int row) {
-	open(libraryUri("release", page.source->rowAt(row)->id()));
+	open("bungalow:upc:" + page.source->rowAt(row)->id());
 }
 
 void ReleasesLibraryView::onContextMenu(Page &page, int row) {
@@ -38,7 +38,7 @@ void ReleasesLibraryView::onContextMenu(Page &page, int row) {
 					   {0, ""},
 					   {ID_DELETE, "Delete Release"}})) {
 	case ID_OPEN:
-		open(libraryUri("release", rel->id()));
+		open("bungalow:upc:" + rel->id());
 		break;
 	case ID_EDIT:
 		if (!edit::release(*m_db, rel->id()).empty())
@@ -61,7 +61,7 @@ void ReleasesLibraryView::onToolButton(const std::string &id) {
 		return;
 	std::string upc = edit::release(*m_db);
 	if (!upc.empty())
-		open(libraryUri("release", upc)); // straight to the page where tracks are added
+		open("bungalow:upc:" + upc); // straight to the page where tracks are added
 }
 
 } // namespace views

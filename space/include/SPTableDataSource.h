@@ -1,5 +1,6 @@
 #ifndef TABLEVIEWDATASOURCE_H
 #define TABLEVIEWDATASOURCE_H
+#include <map>
 #include <string>
 #include <vector>
 using namespace std;
@@ -72,8 +73,14 @@ class SPTableDataSource
             bool   missing = false;   ///< Line: drawn in red
             bool   dimFirst = false;  ///< Line: the first column (a number) is drawn faintly
             bool   wrapBand = false;  ///< Line: when open, its area also holds the line itself
+            bool   rule = false;      ///< Spacer: a thin line across the table, between blocks
         };
         virtual RowLook getRowLook(int /*row*/) { return RowLook(); }
+        /// A data source that changes which rows it has (blocks opening and closing, results
+        /// arriving) says where the rows that remain went, so the table keeps its open and selected
+        /// rows. Gives, for every old row that still exists, its new index; false when the rows
+        /// are as they were. Asked by the table before it paints and when it opens or closes a row.
+        virtual bool takeRowRemap(map<int, int>& /*remap*/) { return false; }
         /// Whether the column headings are drawn.
         virtual bool showsColumnHeader() { return true; }
         /// Width kept free at the left of the rows for the pictures of Heading rows.

@@ -1,6 +1,7 @@
 #include "app/catalogue/CatalogueSearchProvider.h"
 
 #include "app/catalogue/CatalogueUri.h"
+#include "app/library/EntityLinks.h"
 
 #include <chrono>
 #include <exception>
@@ -33,16 +34,23 @@ void collect(service::MusicCatalogueService& source, const std::string& query, R
     for (const auto& artist : source.searchArtists(query)) {
         if (artist.id.empty()) continue;
         if (count++ >= kLimit) break;
-        out.push_back({search::EntityKind::Artist, artist.name, name,
-                       pageUri(id, catalogue::Kind::Releases, {}, artist.id), name});
+        // The artist's page puts their releases together from every source.
+        const std::string page = links::artistUri(artist.isni, artist.name);
+        search::SearchResult hit{search::EntityKind::Artist, artist.name, "", page, name};
+        hit.ref = page;
+        out.push_back(std::move(hit));
     }
     count = 0;
     for (const auto& release : source.searchReleases(query)) {
         if (release.id.empty()) continue;
         if (count++ >= kLimit) break;
-        search::SearchResult hit{search::EntityKind::Release, release.title, release.artist,
-                                 pageUri(id, catalogue::Kind::Recordings, {}, {}, release.id), name};
+        // A release with a UPC opens as the release view, which puts it together from every source.
+        const std::string page = links::releaseUri(release.upc);
+        search::SearchResult hit{search::EntityKind::Release, release.title, "",
+                                 page.empty() ? pageUri(id, catalogue::Kind::Recordings, {}, {}, release.id) : page,
+                                 name};
         hit.artist = release.artist;
+        hit.ref = page;
         out.push_back(std::move(hit));
     }
 }
@@ -90,11 +98,8 @@ std::vector<search::SearchResult> CatalogueSearchProvider::search(const std::str
             const bool stale = found != answers.end() && !found->second.pending && found->second.failed &&
                                Clock::now() - found->second.finished >= kRetryAfter;
             if (found != answers.end() && !stale) continue;
-            State::Answer waiting;
-            waiting.results.push_back({search::EntityKind::Other, "Searching " + source->getName() + "...", "",
-                                       pageUri(source->getId(), catalogue::Kind::Artists, wanted),
-                                       source->getName()});
-            answers[source->getId()] = std::move(waiting);
+            // Until the answer comes there is nothing to list; the results join when it does.
+            answers[source->getId()] = State::Answer();
             toAsk.push_back(source);
         }
     }

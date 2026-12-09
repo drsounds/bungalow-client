@@ -1,0 +1,75 @@
+#pragma once
+
+#include "app/catalogue/ArtistAssembly.h"
+#include "app/catalogue/ReleaseTableView.h"
+#include "service/BackgroundWorker.h"
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace space {
+namespace app {
+namespace catalogue {
+
+/// An artist's page: bungalow:isni:<isni> (also musik:isni:), bungalow:mbid:<id> (a MusicBrainz id)
+/// and bungalow:artist:<name> (percent-encoded). Every release of the artist the library and the
+/// installed catalogues know, the same release on several sources grouped into one (by UPC, or by
+/// title), each laid out as in the release view: a heading with its cover and its tracks, opening to
+/// the sources' copies. The artist's names in the app link here.
+///
+/// The library answers at once, the catalogues as they come on the background executor; their
+/// tracklists, a request each, follow, newest releases first and up to kMaxTracklists.
+class ArtistView final : public ReleaseTableView {
+public:
+    ArtistView(SPElement* parent, Database* db, service::Executor background, service::Executor ui,
+               std::function<std::vector<service::MusicCatalogueService*>()> catalogues);
+    ~ArtistView() override;
+
+    bool acceptsUri(const std::string& uri) override;
+    void navigate(const std::string& uri) override;
+    std::string getType() override { return "artistview"; }
+
+    /// Catalogue releases whose tracks are asked for.
+    static constexpr int kMaxTracklists = 40;
+    /// Releases asked of each catalogue.
+    static constexpr int kReleaseLimit = 100;
+
+protected:
+    void reload() override;
+    void onToolButton(const std::string& id) override;
+    bool linksToReleases() const override { return true; }
+
+private:
+    void fetch();
+    void requestTracklists();
+    ArtistSource librarySource() const;
+    std::string name(const std::vector<ArtistSource>& sources) const;
+    std::string status(const std::string& name) const;
+
+    service::Executor m_background;
+    service::Executor m_ui;
+    std::function<std::vector<service::MusicCatalogueService*>()> m_catalogues;
+
+    ArtistRef m_artist;
+    std::string m_isni;                     ///< the library's key of the artist, "" when it has none
+    std::string m_name;                     ///< the library's name for the artist
+    std::vector<ArtistSource> m_answers;    ///< the catalogues that have answered
+    std::map<std::string, service::MusicCatalogueService*> m_asked; ///< by source id
+    std::map<std::string, std::vector<SourceTrack>> m_tracklists;   ///< by trackKey()
+    std::set<std::string> m_requested;      ///< the tracklists asked for
+    std::size_t m_pending = 0;              ///< the catalogues still being asked
+    std::size_t m_pendingTracklists = 0;
+    // The number of the newest navigation; 0 once the view is gone.
+    std::shared_ptr<std::atomic<std::uint64_t>> m_latest = std::make_shared<std::atomic<std::uint64_t>>(0);
+    std::uint64_t m_sequence = 0;
+};
+
+} // namespace catalogue
+} // namespace app
+} // namespace space

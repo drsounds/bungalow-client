@@ -141,6 +141,16 @@ AssembledRelease assembleRelease(const std::string& upc, std::vector<SourceRelea
     return release;
 }
 
+void fetchTracks(service::MusicCatalogueService& catalogue, SourceRelease& release) {
+    release.tracks.clear();
+    if (release.releaseId.empty()) return;
+    for (auto& recording : catalogue.browseRecordingsByRelease(release.releaseId, 0, kTrackLimit)) {
+        SourceTrack track;
+        track.recording = std::move(recording);
+        release.tracks.push_back(std::move(track));
+    }
+}
+
 SourceRelease fetchSourceRelease(service::MusicCatalogueService& catalogue, const std::string& upc) {
     SourceRelease source;
     source.sourceId = catalogue.getId();
@@ -150,16 +160,12 @@ SourceRelease fetchSourceRelease(service::MusicCatalogueService& catalogue, cons
         if (!release) return source;
         source.found = true;
         source.releaseId = release->id;
+        source.upc = release->upc.empty() ? upc : release->upc;
         source.title = release->title;
         source.artist = release->artist;
         source.releaseDate = release->releaseDate;
         source.coverArt = release->coverArtUri;
-        if (!release->id.empty())
-            for (auto& recording : catalogue.browseRecordingsByRelease(release->id, 0, kTrackLimit)) {
-                SourceTrack track;
-                track.recording = std::move(recording);
-                source.tracks.push_back(std::move(track));
-            }
+        fetchTracks(catalogue, source);
     } catch (const std::exception& failure) {
         source.found = false;
         source.error = failure.what()[0] ? failure.what() : "unavailable";

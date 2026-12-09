@@ -3,6 +3,7 @@
 #include "app/AppContext.h"
 #include "app/catalogue/CatalogueSearchProvider.h"
 #include "app/catalogue/CatalogueViews.h"
+#include "app/catalogue/ArtistView.h"
 #include "app/catalogue/ReleaseView.h"
 #include "concept/ConceptContext.h"
 #include "feature/Feature.h"
@@ -59,6 +60,7 @@ void CatalogueConcept::onActivate(concepts::ConceptContext& ctx) {
     ctx.registerView(new catalogue::ReleasesCatalogueView(viewStack, library, background, ui));
     ctx.registerView(new catalogue::RecordingsCatalogueView(viewStack, library, background, ui));
     ctx.registerView(new catalogue::ReleaseView(viewStack, library, background, ui, &installedCatalogues));
+    ctx.registerView(new catalogue::ArtistView(viewStack, library, background, ui, &installedCatalogues));
     ctx.registerFeature(std::make_unique<CataloguesFeature>());
 
     search::SearchManager& searches = ctx.searchManager();

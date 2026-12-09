@@ -1,6 +1,8 @@
 // Tests for how a release is put together from the library and the catalogues.
 
+#include "app/catalogue/ArtistAssembly.h"
 #include "app/catalogue/ReleaseAssembly.h"
+#include "app/library/EntityLinks.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -152,6 +154,93 @@ void testFetch() {
     check(!failed.found && failed.error == "rate limited", "a catalogue that can't be asked reports why");
 }
 
+
+SourceRelease copy(const std::string& title, const std::string& upc, const std::string& date, const std::string& id = "") {
+    SourceRelease r;
+    r.title = title;
+    r.upc = upc;
+    r.releaseDate = date;
+    r.releaseId = id.empty() ? upc : id;
+    return r;
+}
+
+ArtistSource artistSource(const std::string& id, std::vector<SourceRelease> releases, bool library = false) {
+    ArtistSource s;
+    s.sourceId = id;
+    s.sourceName = id;
+    s.library = library;
+    s.found = true;
+    s.releases = std::move(releases);
+    return s;
+}
+
+void testArtistUri() {
+    auto isni = artistFromUri("bungalow:isni:0000000121032683");
+    check(isni && isni->kind == ArtistRef::Isni && isni->value == "0000000121032683", "an ISNI uri");
+    check(artistFromUri("musik:isni:local:abc")->value == "local:abc", "the library's own key");
+    auto name = artistFromUri("musik:artist:David%20Bowie");
+    check(name && name->kind == ArtistRef::Name && name->value == "David Bowie", "a name uri is decoded");
+    check(artistFromUri("bungalow:artist:Bj%C3%B6rk")->value == "Björk", "utf-8 names");
+    auto mbid = artistFromUri("musik:mbid:5441c29d-3602-4898-b1a1-b77fa23b8e50");
+    check(mbid && mbid->kind == ArtistRef::Mbid, "a MusicBrainz id");
+    check(artistFromUri("musik:musicbrainz:abc")->kind == ArtistRef::Mbid, "the long form of it");
+    check(!artistFromUri("musik:artist:X:release:Y:name:Z"), "a song ref is not an artist page");
+    check(!artistFromUri("bungalow:artist:1"), "the entity resolver's numeric id is not either");
+    check(!artistFromUri("bungalow:upc:123") && !artistFromUri("musik:artist:"), "other uris");
+}
+
+void testLinks() {
+    check(links::artistUri("123", "Bowie") == "musik:isni:123", "an ISNI is preferred");
+    check(links::artistUri("", "David Bowie") == "musik:artist:David%20Bowie", "a name is encoded");
+    check(links::artistUri("", "").empty() && links::releaseUri("").empty(), "nothing to link to");
+    check(links::percentDecode(links::percentEncode("A & B/ö")) == "A & B/ö", "encoding round-trips");
+    const auto names = links::splitCredit("David Bowie & Brian Eno feat. Iggy Pop, Lou Reed");
+    check(names.size() == 4 && names[0] == "David Bowie" && names[1] == "Brian Eno" && names[3] == "Lou Reed",
+          "a credit splits into its artists");
+    const auto credit = links::creditLinks("Bowie, Eno");
+    check(credit.size() == 2 && credit[1].uri == "musik:artist:Eno", "each artist links to their page");
+}
+
+void testGroupReleases() {
+    auto library = artistSource("library", {copy("Heroes", "111", "1977-10-14"), copy("Low", "222", "1977-01-14")}, true);
+    auto brainz = artistSource("musicbrainz", {copy("Heroes", "111", "1977-10-14", "mb1"), copy("Lodger", "333", "1979-05-25"),
+                                              copy("Heroes", "999", "1977-10-14", "mb-dup"), copy("Low", "", "", "mb2")});
+    auto other = artistSource("other", {copy("Heroes (2017 Remaster)", "444", "2017-01-01")});
+    const auto groups = groupReleases({brainz, other, library});
+    check(groups.size() == 4, "releases of the same title are one");
+    check(groups[0].title == "Heroes (2017 Remaster)" && groups[1].title == "Lodger", "newest first");
+    check(groups[2].title == "Heroes" && groups[2].copies.size() == 2 && groups[2].copies[0].library &&
+              groups[2].copies[0].sourceId == "library" && groups[2].copies[1].releaseId == "mb1",
+          "the library's copy first, a source's first copy only");
+    check(groups[3].title == "Low" && groups[3].copies.size() == 2 && groups[3].upc == "222" && groups[3].releaseDate == "1977-01-14",
+          "a copy without a UPC joins by title, and the group takes what the first has");
+
+    const auto byUpc = groupReleases({artistSource("a", {copy("Deluxe Edition", "555", "2000")}),
+                                      artistSource("b", {copy("Standard", "555", "2000")})});
+    check(byUpc.size() == 1 && byUpc[0].copies.size() == 2, "the same UPC is the same release whatever it is called");
+
+    auto missing = artistSource("gone", {copy("Nope", "1", "")});
+    missing.found = false;
+    check(groupReleases({missing}).empty(), "a source that doesn't know the artist adds nothing");
+    check(groupReleases({artistSource("x", {copy("Undated", "7", ""), copy("Dated", "8", "1999")})})[1].title == "Undated",
+          "releases without a date come last");
+}
+
+void testAssembleGroup() {
+    auto library = artistSource("library", {copy("Heroes", "111", "1977")}, true);
+    library.releases[0].tracks = {track("Heroes", "Bowie", "", 1)};
+    auto brainz = artistSource("musicbrainz", {copy("Heroes", "111", "1977", "mb1")});
+    const auto groups = groupReleases({library, brainz});
+    const std::vector<SourceTrack> fetched = {track("Heroes", "Bowie"), track("Moss Garden", "Bowie")};
+    const auto none = assembleGroup(groups[0], nullptr);
+    check(none.tracks.size() == 1 && none.sources.size() == 2, "without the catalogue's tracks only the library's show");
+    const auto release = assembleGroup(groups[0], [&](const std::string& key) -> const std::vector<SourceTrack>* {
+        return key == "musicbrainz|mb1" ? &fetched : nullptr;
+    });
+    check(release.tracks.size() == 2 && release.tracks[0].versions.size() == 2 && release.upc == "111",
+          "the catalogue's tracks join once they are known");
+}
+
 } // namespace
 
 int main() {
@@ -162,6 +251,10 @@ int main() {
     testExtraTrackKeepsPosition();
     testMissingAndFailures();
     testFetch();
+    testArtistUri();
+    testLinks();
+    testGroupReleases();
+    testAssembleGroup();
     if (failures) {
         std::cerr << failures << " check(s) failed\n";
         return 1;

@@ -199,6 +199,8 @@ class SPTableElement : public SPElement, public SPDropTarget
         int rowSpan(int row) const;
         /// Rereads which rows have a height of their own (RowLook::height).
         void refreshHeights();
+        /// Follows the data source's rows that moved (see SPTableDataSource::takeRowRemap).
+        void applyRowRemap();
         std::map<int, int> m_heights;   // row -> height, for the rows that aren't kRowH tall
         std::vector<int> m_colLeft;     // each column's left edge from the first, and the right edge of the last
         void paintHeading(SPGraphicsContext *g, int row, const SPTableDataSource::RowLook& look,

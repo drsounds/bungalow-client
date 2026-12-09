@@ -1,5 +1,7 @@
 #include "app/search/SearchView.h"
 
+#include "app/library/EntityLinks.h"
+#include "datasource/MediaEntityDataSource.h"
 #include "search/SearchManager.h"
 
 #include "PlatformUi.h"
@@ -58,7 +60,7 @@ const search::SearchResult* SearchResultsDataSource::resultAt(int row) const {
 }
 
 std::string SearchResultsDataSource::getTextForColumn(int column) {
-    static const char* kColumns[] = {"Title", "Details", "Type", "Source"};
+    static const char* kColumns[] = {"Name", "Artists", "Release", "Source"};
     return column >= 0 && column < 4 ? kColumns[column] : "";
 }
 
@@ -67,11 +69,20 @@ std::string SearchResultsDataSource::getTextForCell(int column, int row) {
     if (!group) return "";
     switch (column) {
         case 0: return group->title;
-        case 1: return group->subtitle;
-        case 2: return group->merged() ? "Song" : search::label(group->kind);
+        case 1: return group->artist;
+        case 2: return group->release;
         case 3: return group->sources;
         default: return "";
     }
+}
+
+std::string SearchResultsDataSource::getMarkupForCell(int column, int row) {
+    const search::ResultGroup* group = groupAt(row);
+    if (!group) return "";
+    if (column == 1) return entityLinksMarkup(links::creditLinks(group->artist));
+    if (column == 2 && !group->release.empty() && !group->releaseUri.empty())
+        return entityLinksMarkup({{group->release, group->releaseUri}});
+    return "";
 }
 
 std::vector<std::string> SearchResultsDataSource::getDragUris(const std::vector<int>& rows) {
@@ -94,9 +105,8 @@ std::vector<SPTableDataSource::Detail> SearchResultsDataSource::getRowDetails(in
     const search::ResultGroup* group = groupAt(row);
     if (!group) return details;
     for (const auto& hit : group->hits) {
-        std::string text = hit.source + "  \xC2\xB7  " + hit.title;
-        if (!hit.subtitle.empty() && hit.subtitle != hit.source) text += "  (" + hit.subtitle + ")";
-        details.push_back({text, "", hit.uri, ""});
+        // The source is named at the right, as in the release view.
+        details.push_back({hit.title, "", hit.uri, "", hit.source});
     }
     return details;
 }

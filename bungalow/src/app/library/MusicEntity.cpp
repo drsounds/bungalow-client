@@ -1,5 +1,7 @@
 #include "app/library/MusicEntity.h"
 
+#include "app/library/EntityLinks.h"
+
 #include <utility>
 
 namespace space {
@@ -16,8 +18,6 @@ std::string joinNames(const std::vector<SPArtist>& artists) {
 }
 
 // The library's detail pages; see views::libraryUri().
-const char* const kArtistPage  = "bungalow:library:artist:";
-const char* const kReleasePage = "bungalow:library:release:";
 const char* const kLabelPage   = "bungalow:library:label:";
 
 // One link to the label page for the label named @p name; empty for an
@@ -33,7 +33,7 @@ std::vector<EntityLink> artistPageLinks(const std::vector<SPArtist>& artists) {
     std::vector<EntityLink> links;
     links.reserve(artists.size());
     for (const auto& artist : artists)
-        links.push_back({artist.name, artist.isni.empty() ? std::string() : kArtistPage + artist.isni});
+        links.push_back({artist.name, links::artistUri(artist.isni, artist.name)});
     return links;
 }
 
@@ -196,7 +196,7 @@ std::vector<EntityLink> TrackEntity::links(MusicColumn column) const {
         return m_label ? labelPageLink(*m_label) : std::vector<EntityLink>();
     const bool releaseColumn = column == MusicColumn::Release || column == MusicColumn::Appearance;
     if (releaseColumn && m_release && !m_release->name.empty() && !m_release->upc.empty())
-        return {{m_release->name, kReleasePage + m_release->upc}};
+        return {{m_release->name, links::releaseUri(m_release->upc)}};
     return MusicEntity::links(column);
 }
 

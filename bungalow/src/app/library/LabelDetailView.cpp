@@ -43,7 +43,7 @@ void LabelDetailView::reload() {
 
 void LabelDetailView::onActivate(Page &page, int row) {
 	if (page.id == "releases")
-		open(libraryUri("release", page.source->rowAt(row)->id()));
+		open("bungalow:upc:" + page.source->rowAt(row)->id());
 	else
 		playFrom(page, row);
 }
@@ -55,7 +55,7 @@ void LabelDetailView::onContextMenu(Page &page, int row) {
 	}
 	enum { ID_OPEN = 10900 };
 	if (platform::showPopupMenu({{ID_OPEN, "Go to Release"}}) == ID_OPEN)
-		open(libraryUri("release", page.source->rowAt(row)->id()));
+		open("bungalow:upc:" + page.source->rowAt(row)->id());
 }
 
 void LabelDetailView::onToolButton(const std::string &id) {

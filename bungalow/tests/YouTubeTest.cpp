@@ -199,7 +199,7 @@ void testSearchProvider() {
 
     check(provider.search("  ").empty() && tasks.empty(), "a blank query asks nothing");
     auto results = provider.search("song");
-    check(results.size() == 1 && results[0].uri.empty() && asked == 0, "a notice while searching");
+    check(results.empty() && asked == 0, "nothing is listed while searching");
     provider.search(" song ");
     check(tasks.size() == 1, "a query is asked once");
     tasks[0]();

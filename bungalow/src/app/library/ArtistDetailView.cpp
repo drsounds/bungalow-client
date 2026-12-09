@@ -41,7 +41,7 @@ void ArtistDetailView::reload() {
 
 void ArtistDetailView::onActivate(Page &page, int row) {
 	if (page.id == "releases")
-		open(libraryUri("release", page.source->rowAt(row)->id()));
+		open("bungalow:upc:" + page.source->rowAt(row)->id());
 	else
 		playFrom(page, row);
 }
@@ -53,7 +53,7 @@ void ArtistDetailView::onContextMenu(Page &page, int row) {
 	}
 	enum { ID_OPEN = 10700 };
 	if (platform::showPopupMenu({{ID_OPEN, "Go to Release"}}) == ID_OPEN)
-		open(libraryUri("release", page.source->rowAt(row)->id()));
+		open("bungalow:upc:" + page.source->rowAt(row)->id());
 }
 
 void ArtistDetailView::onToolButton(const std::string &id) {

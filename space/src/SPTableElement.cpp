@@ -85,6 +85,7 @@ namespace space {
         // Pictures of the blocks go in an inset at the left; the rows use the rest.
         const int inset = std::max(0, dataSource->getImageInset());
         const int fullX = x;
+        const int fullWidth = width;
         x += inset;
         width -= inset;
 
@@ -159,6 +160,8 @@ namespace space {
             const int line = rowY;   // the row's own line; its expanded area follows
             const int lineH = heightOf(i);
             if (look.kind == SPTableDataSource::RowLook::Spacer) {
+                if (look.rule)
+                    g->fillRectangle(fullX, line + lineH - 2, fullWidth, 2, isDark ? SPColor(255, 255, 255, 30) : SPColor(0, 0, 0, 20));
                 rowY += lineH;
                 continue;
             }
@@ -270,7 +273,32 @@ namespace space {
         return lines > 0 ? lines * kDetailLineH + 2 * kDetailPad : 0;
     }
 
+    void SPTableElement::applyRowRemap() {
+        std::map<int, int> remap;
+        if (!dataSource || !dataSource->takeRowRemap(remap)) return;
+        const auto moved = [&remap](const std::set<int>& rows) {
+            std::set<int> result;
+            for (int row : rows) {
+                const auto found = remap.find(row);
+                if (found != remap.end()) result.insert(found->second);
+            }
+            return result;
+        };
+        m_expanded = moved(m_expanded);
+        m_selectedRows = moved(m_selectedRows);
+        const auto follow = [&remap](int row) {
+            const auto found = remap.find(row);
+            return found == remap.end() ? -1 : found->second;
+        };
+        m_anchorRow = follow(m_anchorRow);
+        m_cursorRow = follow(m_cursorRow);
+        m_lastClickRow = -1;
+        m_cells.clear();
+        m_hoverCell = CellKey(-1, -1);
+    }
+
     void SPTableElement::refreshHeights() {
+        applyRowRemap();
         m_heights.clear();
         if (!dataSource) return;
         const int rows = dataSource->getRowCount();
@@ -335,13 +363,17 @@ namespace space {
         if (!dataSource || row < 0 || row >= dataSource->getRowCount()) return;
         if (expanded) {
             if (!dataSource->isRowExpandable(row) || isRowExpanded(row)) return;
+            applyRowRemap();
             m_expanded.insert(row);
             dataSource->rowExpanded(row);
         } else if (!m_expanded.erase(row)) {
             return;
         } else {
+            applyRowRemap();
             dataSource->rowCollapsed(row);
         }
+        applyRowRemap();
+        refreshHeights();
         invalidate();
     }
 

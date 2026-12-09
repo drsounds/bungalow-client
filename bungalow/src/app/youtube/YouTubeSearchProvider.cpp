@@ -61,9 +61,8 @@ std::vector<search::SearchResult> YouTubeSearchProvider::search(const std::strin
     }
 
     if (m_state->cache.size() >= kCacheSize) m_state->cache.clear();
-    State::Answer waiting;
-    waiting.results.push_back(notice("Searching YouTube...", ""));
-    m_state->cache[wanted] = std::move(waiting);
+    // Until the answer comes there is nothing to list; the results join when it does.
+    m_state->cache[wanted] = State::Answer();
 
     const std::weak_ptr<State> weak = m_state;
     const service::Executor ui = m_config.ui;

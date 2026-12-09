@@ -251,6 +251,14 @@ std::vector<ResultGroup> groupResults(const std::vector<SearchResult>& results) 
             if (hit.source.empty() || group.sources.find(hit.source) != std::string::npos) continue;
             group.sources += (group.sources.empty() ? "" : ", ") + hit.source;
         }
+        for (const auto& hit : group.hits) {
+            if (group.artist.empty() && !hit.artist.empty()) group.artist = hit.artist;
+            if (group.release.empty() && !hit.release.empty()) {
+                group.release = hit.release;
+                group.releaseUri = hit.releaseUri;
+            }
+            if (group.releaseUri.empty() && group.release == hit.release) group.releaseUri = hit.releaseUri;
+        }
         if (group.subtitle.empty() || group.subtitle == primary.source) {
             // A video's subtitle is only its source; the artists make a better detail.
             for (const auto& hit : group.hits)

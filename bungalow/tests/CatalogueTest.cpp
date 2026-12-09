@@ -190,16 +190,15 @@ void testSearchProvider() {
 
     web.response.body = R"({"artists":[{"id":"a1","name":"Bowie"}],"releases":[{"id":"l1","title":"Low"}]})";
     auto results = searches->search("bowie");
-    check(results.size() == 1 && results[0].title == "Searching MusicBrainz..." && web.urls.empty(),
-          "the UI thread never asks the catalogue");
+    check(results.empty() && web.urls.empty(), "the UI thread never asks the catalogue, and nothing is listed meanwhile");
     searches->search(" bowie ");
     check(background.size() == 1, "a pending query is not asked twice");
     runBackground();
     results = searches->search("bowie");
     check(changes == 1 && results.size() == 2 && web.urls.size() == 2, "the answers are cached");
-    check(results[0].uri == "bungalow:catalog:musicbrainz:releases?artist=a1" &&
+    check(results[0].uri == "musik:artist:Bowie" && results[0].ref == "musik:artist:Bowie" &&
               results[1].uri == "bungalow:catalog:musicbrainz:recordings?release=l1",
-          "hits drill into the catalogue");
+          "an artist opens the artist page; a release without a UPC drills into the catalogue");
 
     web.response = {0, "", "offline"};
     searches->search("eno");
@@ -253,8 +252,7 @@ void testSeveralProviders() {
     runOne();
     installed.push_back(&second);
     auto results = provider.search("bowie");
-    check(background.size() == 1 && results.size() == 2 && results[0].title == "Bowie" &&
-              results[1].title == "Searching Other...",
+    check(background.size() == 1 && results.size() == 1 && results[0].title == "Bowie",
           "a catalogue installed later is the only one asked");
     runOne();
     check(provider.search("bowie")[1].title == "Other Artist" && second.asked == 1, "and its hits join");
@@ -263,8 +261,7 @@ void testSeveralProviders() {
     check(background.size() == 2, "each catalogue is asked on its own");
     runOne();
     results = provider.search("eno");
-    check(results.size() == 2 && results[0].title == "Bowie" && results[1].title == "Searching Other...",
-          "one catalogue's hits don't wait for the others");
+    check(results.size() == 1 && results[0].title == "Bowie", "one catalogue's hits don't wait for the others");
     background.clear();
 
     installed = {&first};

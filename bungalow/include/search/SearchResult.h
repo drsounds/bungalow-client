@@ -24,6 +24,8 @@ struct SearchResult {
     /// A portable reference to the thing itself (musik:isrc:…), which is what
     /// dragging the result into a playlist stores; "" when there is none.
     std::string ref;
+    /// The page of the release named by @p release (musik:upc:…), "" when the source doesn't know it.
+    std::string releaseUri;
 };
 
 } // namespace search

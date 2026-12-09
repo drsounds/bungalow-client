@@ -1,6 +1,7 @@
 #include "app/library/LibrarySearchProvider.h"
 
 #include "app/AppContext.h"
+#include "app/library/EntityLinks.h"
 
 #include <sqlite3.h>
 
@@ -17,7 +18,8 @@ constexpr char kQuery[] = R"(
         COALESCE(GROUP_CONCAT(DISTINCT a.name), ''),
         COALESCE(rel.name, ''),
         COALESCE((SELECT l.name FROM labels l WHERE l.id = rel.label_id), ''),
-        rec.isrc
+        rec.isrc,
+        COALESCE(rel.upc, '')
     FROM saves s
     JOIN tracks             t   ON t.id            = s.track_id
     JOIN recordings         rec ON rec.isrc         = t.recording_id
@@ -122,6 +124,9 @@ void searchEntities(sqlite3* db, const EntityQuery& q, const std::string& patter
         result.uri = std::string("bungalow:library:") + q.uriKind + ":" + columnText(stmt, 0);
         result.source = source;
         result.ref = std::string(q.refPrefix) + columnText(stmt, 0);
+        // Artists and releases open their pages by the same portable reference.
+        if (q.kind == search::EntityKind::Artist || q.kind == search::EntityKind::Release)
+            result.uri = result.ref;
         // Releases and recordings are told apart by who made them.
         if (q.kind == search::EntityKind::Release || q.kind == search::EntityKind::Recording)
             result.artist = result.subtitle;
@@ -159,6 +164,7 @@ std::vector<search::SearchResult> LibrarySearchProvider::search(const std::strin
             result.subtitle += result.subtitle.empty() ? label : " \xE2\x80\x94 " + label;
         result.artist = columnText(stmt, 2);
         result.release = release;
+        result.releaseUri = links::releaseUri(columnText(stmt, 6));
         result.ref = "musik:isrc:" + columnText(stmt, 5);
         result.uri = "bungalow:track:" + std::to_string(sqlite3_column_int64(stmt, 0));
         result.source = getName();

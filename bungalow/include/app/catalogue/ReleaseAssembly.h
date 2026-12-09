@@ -31,6 +31,7 @@ struct SourceRelease {
     bool        found = false;       ///< the source has the release
     std::string error;               ///< why it couldn't be asked, "" when it could
     std::string releaseId;           ///< the source's own id of the release
+    std::string upc;                 ///< "" when the source doesn't say
     std::string title;
     std::string artist;
     std::string releaseDate;
@@ -90,6 +91,10 @@ AssembledRelease assembleRelease(const std::string& upc, std::vector<SourceRelea
 /// doesn't have it gives found = false; one that can't be asked (offline, ...)
 /// gives its error. Blocks.
 SourceRelease fetchSourceRelease(service::MusicCatalogueService& catalogue, const std::string& upc);
+
+/// Fills @p release's tracks from catalogue @p catalogue (by the release's own id). Blocks; throws
+/// what the catalogue throws.
+void fetchTracks(service::MusicCatalogueService& catalogue, SourceRelease& release);
 
 /// "01", "02", … for display.
 std::string formatTrackNumber(int number);

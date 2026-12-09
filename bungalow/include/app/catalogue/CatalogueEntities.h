@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/catalogue/CatalogueLibrary.h"
+#include "app/library/EntityLinks.h"
 #include "app/library/MusicEntity.h"
 
 #include <string>
@@ -19,7 +20,7 @@ public:
 
     std::string id() const override { return m_artist.id; }
     std::string name() const override { return m_artist.name; }
-    std::string uri() const override { return m_artist.isni.empty() ? "" : "musik:isni:" + m_artist.isni; }
+    std::string uri() const override { return links::artistUri(m_artist.isni, m_artist.name); }
     bool        isPlayable() const override { return true; } // not greyed out: rows open their releases
     std::string text(MusicColumn column) const override;
 
@@ -39,6 +40,7 @@ public:
     std::string name() const override { return m_release.title; }
     std::string uri() const override { return m_release.upc.empty() ? "" : "musik:upc:" + m_release.upc; }
     std::string artistNames() const override { return m_release.artist; }
+    std::vector<EntityLink> artistLinks() const override { return links::creditLinks(m_release.artist); }
     bool        isPlayable() const override { return true; } // not greyed out: rows open their recordings
     std::string text(MusicColumn column) const override;
 
@@ -60,6 +62,7 @@ public:
     std::string name() const override { return m_recording.title; }
     std::string uri() const override { return m_recording.isrc.empty() ? "" : "musik:isrc:" + m_recording.isrc; }
     std::string artistNames() const override { return m_recording.artist; }
+    std::vector<EntityLink> artistLinks() const override { return links::creditLinks(m_recording.artist); }
     std::string playUri() const override { return m_library.playUri; }
     int64_t     trackId() const override { return m_library.trackId; }
     std::string isrc() const override { return m_recording.isrc; }

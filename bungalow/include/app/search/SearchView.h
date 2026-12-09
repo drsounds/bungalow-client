@@ -19,7 +19,8 @@ namespace app {
 
 /// Table rows for SearchView: the results of every source, with what several
 /// sources found of the same thing grouped into one row (search::groupResults),
-/// ordered by EntityKind. A row with several hits opens to list them.
+/// ordered by EntityKind and shown by name, artists, release and source. A row
+/// with several hits opens to list them.
 class SearchResultsDataSource : public SPTableDataSource {
 public:
     void setResults(const std::vector<search::SearchResult>& results) { m_groups = search::groupResults(results); }
@@ -29,6 +30,8 @@ public:
     const search::SearchResult* resultAt(int row) const;
 
     int getColumnCount() override { return 4; }
+    /// The artists and the release are links to their pages.
+    std::string getMarkupForCell(int column, int row) override;
     int getRowCount() override { return static_cast<int>(m_groups.size()); }
     std::string getTextForColumn(int column) override;
     std::string getTextForCell(int column, int row) override;

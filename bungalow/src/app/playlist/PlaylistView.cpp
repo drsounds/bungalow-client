@@ -1,4 +1,5 @@
 #include "app/playlist/PlaylistView.h"
+#include "search/SearchGrouping.h"
 
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
@@ -64,6 +65,18 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
     } else if (ref.rfind("musik:isni:", 0) == 0) {
         if (auto artist = library.artist(ref.substr(std::string("musik:isni:").size())))
             return artist;
+    } else if (ref.rfind("musik:label:", 0) == 0) {
+        const std::string id = ref.substr(std::string("musik:label:").size());
+        if (!id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isdigit(c); }))
+            if (auto label = library.label(std::stoll(id)))
+                return label;
+    } else if (const auto fields = nameRefFields(ref); !fields.empty() && fields.count("name") == 0) {
+        // musik:artist:<name>: an artist known only by name; the library's, when it has them.
+        const std::string artist = fields.count("artist") ? fields.at("artist") : std::string();
+        const std::string wanted = search::normalizeName(artist);
+        for (const auto& candidate : library.artists())
+            if (search::normalizeName(candidate->name()) == wanted) return candidate;
+        return std::make_shared<UnresolvedEntity>(ref, artist);
     } else if (const auto fields = nameRefFields(ref); !fields.empty()) {
         const auto field = [&fields](const char* key) {
             const auto found = fields.find(key);

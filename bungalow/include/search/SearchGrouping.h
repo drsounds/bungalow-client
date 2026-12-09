@@ -33,6 +33,9 @@ struct ResultGroup {
     std::string title;                       ///< what the row shows
     std::string subtitle;
     std::string sources;                     ///< the hits' sources, without repeats
+    std::string artist;                      ///< the credited artists, from the first hit that names them
+    std::string release;                     ///< the release, from the first hit that names one
+    std::string releaseUri;                  ///< that release's page, "" when no hit knows it
 
     /// The hit that plays or opens when the row is activated.
     const SearchResult& primary() const { return hits.front(); }

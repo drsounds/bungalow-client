@@ -340,7 +340,7 @@ void MusicBrowseView::trackContextMenu(Page& page, int row, unsigned flags) {
 		refresh();
 		break;
 	case ID_OPEN_RELEASE:
-		open(libraryUri("release", releaseKey));
+		open("bungalow:upc:" + releaseKey);
 		break;
 	case ID_OPEN_RECORDING:
 		open(libraryUri("recording", track->recording().isrc));

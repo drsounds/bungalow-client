@@ -128,13 +128,13 @@ void LibraryDataSource::load(sqlite3* db) {
             if (split != std::string::npos && split > 0) {
                 if (!r.artistsMarkup.empty()) r.artistsMarkup += ", ";
                 r.artistsMarkup += SPRichText::link(
-                    "bungalow:library:artist:" + item.substr(0, split), item.substr(split + 1));
+                    "musik:isni:" + item.substr(0, split), item.substr(split + 1));
             }
             start = end + 1;
         }
         const std::string upc = col(7);
         if (!upc.empty() && !r.releaseName.empty())
-            r.releaseMarkup = SPRichText::link("bungalow:library:release:" + upc, r.releaseName);
+            r.releaseMarkup = SPRichText::link("musik:upc:" + upc, r.releaseName);
         m_rows.push_back(std::move(r));
     }
 

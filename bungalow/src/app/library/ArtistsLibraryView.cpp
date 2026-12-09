@@ -26,7 +26,7 @@ void ArtistsLibraryView::reload() {
 }
 
 void ArtistsLibraryView::onActivate(Page &page, int row) {
-	open(libraryUri("artist", page.source->rowAt(row)->id()));
+	open("bungalow:isni:" + page.source->rowAt(row)->id());
 }
 
 void ArtistsLibraryView::onContextMenu(Page &page, int row) {
@@ -38,7 +38,7 @@ void ArtistsLibraryView::onContextMenu(Page &page, int row) {
 					   {0, ""},
 					   {ID_DELETE, "Delete Artist"}})) {
 	case ID_OPEN:
-		open(libraryUri("artist", artist->id()));
+		open("bungalow:isni:" + artist->id());
 		break;
 	case ID_EDIT:
 		if (!edit::artist(*m_db, artist->id()).empty())
