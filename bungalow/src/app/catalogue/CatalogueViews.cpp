@@ -180,14 +180,25 @@ void ReleasesCatalogueView::show(const CatalogueResults& results, MusicEntityDat
 
 void ReleasesCatalogueView::onActivate(Page& page, int row) {
     const auto entity = page.source->rowAs<CatalogueReleaseEntity>(row);
-    if (entity && !entity->release().id.empty())
+    if (!entity) return;
+    // A release with a UPC opens as the release view, which puts it together from every source.
+    if (!entity->release().upc.empty())
+        open("bungalow:upc:" + entity->release().upc);
+    else if (!entity->release().id.empty())
         openPage(Kind::Recordings, {}, entity->release().id);
 }
 
 void ReleasesCatalogueView::onContextMenu(Page& page, int row) {
-    enum { ID_RECORDINGS = 10710 };
-    if (platform::showPopupMenu({{ID_RECORDINGS, "Show Recordings"}}) == ID_RECORDINGS)
-        onActivate(page, row);
+    enum { ID_RELEASE = 10710, ID_RECORDINGS };
+    const auto entity = page.source->rowAs<CatalogueReleaseEntity>(row);
+    if (!entity) return;
+    platform::MenuItems items;
+    if (!entity->release().upc.empty()) items.push_back({ID_RELEASE, "Show Release"});
+    if (!entity->release().id.empty()) items.push_back({ID_RECORDINGS, "Show Recordings"});
+    if (items.empty()) return;
+    const int picked = platform::showPopupMenu(items);
+    if (picked == ID_RELEASE) onActivate(page, row);
+    else if (picked == ID_RECORDINGS) openPage(Kind::Recordings, {}, entity->release().id);
 }
 
 // ── Recordings ───────────────────────────────────────────────────────────────

@@ -72,7 +72,8 @@ protected:
     void onContextMenu(Page& page, int row) override;
 };
 
-/// bungalow:catalog:<service>:releases. A release opens its recordings.
+/// bungalow:catalog:<service>:releases. A release with a UPC opens the release view
+/// (bungalow:upc:<code>), one without opens its recordings.
 class ReleasesCatalogueView final : public CatalogueView {
 public:
     ReleasesCatalogueView(SPElement* parent, Database* db, service::Executor background, service::Executor ui);
