@@ -40,6 +40,7 @@ protected:
 
 private:
     void fetch();
+    void storeAnswer(SourceRelease answer);
     std::string status() const;
 
     service::Executor m_background;

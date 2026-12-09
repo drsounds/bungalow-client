@@ -1,5 +1,6 @@
 #include "app/catalogue/ArtistView.h"
 
+#include "app/catalogue/BrowseCache.h"
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
 #include "search/SearchGrouping.h"
@@ -17,6 +18,18 @@
 namespace space {
 namespace app {
 namespace catalogue {
+
+namespace {
+
+std::string cacheKey(const ArtistRef& artist) {
+    return std::to_string(static_cast<int>(artist.kind)) + ":" + artist.value;
+}
+
+} // namespace
+
+void ArtistView::remember() {
+    BrowseCache::instance().storeArtist(cacheKey(m_artist), {m_answers, m_tracklists});
+}
 
 ArtistView::ArtistView(SPElement* parent, Database* db, service::Executor background, service::Executor ui,
                        std::function<std::vector<service::MusicCatalogueService*>()> catalogues)
@@ -40,14 +53,20 @@ void ArtistView::navigate(const std::string& uri) {
     const auto artist = artistFromUri(uri);
     if (!artist) return;
     m_artist = *artist;
-    m_answers.clear();
     m_asked.clear();
-    m_tracklists.clear();
     m_requested.clear();
     m_pending = 0;
     m_pendingTracklists = 0;
     m_latest->store(++m_sequence); // abandons the previous artist's answers
-    releases().setReleases({});
+    // What the catalogues said last time, this run or an earlier one, stands until they answer again.
+    if (auto cached = BrowseCache::instance().artist(cacheKey(m_artist))) {
+        m_answers = std::move(cached->answers);
+        m_tracklists = std::move(cached->tracklists);
+    } else {
+        m_answers.clear();
+        m_tracklists.clear();
+        releases().setReleases({});
+    }
     for (SPTab* tab : this->tabBar->getTabs()) tab->uri = uri;
 
     // What the library calls the artist decides how the catalogues are asked.
@@ -111,8 +130,15 @@ void ArtistView::fetch() {
             ui([this, sequence, latest, answer] {
                 // Checked on the UI thread, where the view lives and dies.
                 if (latest->load() != sequence) return;
-                m_answers.push_back(std::move(*answer));
+                auto old = std::find_if(m_answers.begin(), m_answers.end(),
+                                        [&](const ArtistSource& a) { return a.sourceId == answer->sourceId; });
+                if (old == m_answers.end()) {
+                    m_answers.push_back(std::move(*answer));
+                } else if (answer->error.empty() || !old->error.empty()) {
+                    *old = std::move(*answer); // a failed refresh keeps what the source said before
+                }
                 if (m_pending > 0) --m_pending;
+                remember();
                 requestTracklists();
                 refresh();
             });
@@ -146,8 +172,11 @@ void ArtistView::requestTracklists() {
                 }
                 ui([this, sequence, latest, key, fetched] {
                     if (latest->load() != sequence) return;
-                    m_tracklists[key] = std::move(fetched->tracks);
+                    // A failed refresh keeps the tracks shown before.
+                    if (!fetched->tracks.empty() || !m_tracklists.count(key))
+                        m_tracklists[key] = std::move(fetched->tracks);
                     if (m_pendingTracklists > 0) --m_pendingTracklists;
+                    remember();
                     refresh();
                 });
             });

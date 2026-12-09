@@ -1,5 +1,6 @@
 #include "app/catalogue/ReleaseView.h"
 
+#include "app/catalogue/BrowseCache.h"
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
 
@@ -9,6 +10,9 @@
 
 #include "Database.h"
 #include "PlatformUi.h"
+
+#include <algorithm>
+#include <map>
 
 namespace space {
 namespace app {
@@ -36,10 +40,15 @@ bool ReleaseView::acceptsUri(const std::string& uri) {
 
 void ReleaseView::navigate(const std::string& uri) {
     m_upc = upcFromUri(uri);
-    m_answers.clear();
     m_pending = 0;
     m_latest->store(++m_sequence); // abandons the previous release's answers
-    releases().setReleases({});    // and its rows, which closes what was open
+    // What the catalogues said last time, this run or an earlier one, stands until they answer again.
+    if (auto cached = BrowseCache::instance().release(m_upc)) {
+        m_answers = std::move(*cached);
+    } else {
+        m_answers.clear();
+        releases().setReleases({}); // the previous release's rows, which closes what was open
+    }
     setTabBaseUri("bungalow:upc:" + m_upc);
     fetch();
     MusicBrowseView::navigate(uri);
@@ -63,12 +72,23 @@ void ReleaseView::fetch() {
             ui([this, sequence, latest, answer] {
                 // Checked on the UI thread, where the view lives and dies.
                 if (latest->load() != sequence) return;
-                m_answers.push_back(std::move(*answer));
+                storeAnswer(std::move(*answer));
                 if (m_pending > 0) --m_pending;
                 refresh();
             });
         });
     }
+}
+
+void ReleaseView::storeAnswer(SourceRelease answer) {
+    auto old = std::find_if(m_answers.begin(), m_answers.end(),
+                            [&](const SourceRelease& a) { return a.sourceId == answer.sourceId; });
+    if (old == m_answers.end()) {
+        m_answers.push_back(std::move(answer));
+    } else if (answer.error.empty() || !old->error.empty()) {
+        *old = std::move(answer); // a failed refresh keeps what the source said before
+    }
+    BrowseCache::instance().storeRelease(m_upc, m_answers);
 }
 
 void ReleaseView::reload() {

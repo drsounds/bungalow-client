@@ -1,9 +1,12 @@
 // Tests for how a release is put together from the library and the catalogues.
 
 #include "app/catalogue/ArtistAssembly.h"
+#include "app/catalogue/BrowseCache.h"
 #include "app/catalogue/ReleaseAssembly.h"
 #include "app/library/EntityLinks.h"
 
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -243,7 +246,78 @@ void testAssembleGroup() {
 
 } // namespace
 
+void testBrowseCache() {
+    const auto dir = std::filesystem::temp_directory_path() / "bungalow-browse-cache-test";
+    std::filesystem::create_directories(dir);
+    const std::string path = (dir / "browse.bnk").generic_string();
+    std::filesystem::remove(path);
+
+    SourceTrack t = track("Heroes", "David Bowie", "GB1", 3);
+    t.recording.durationMs = 214000;
+    t.recording.artists = {"David Bowie", "Brian Eno"};
+    t.trackId = 7;
+    t.saved = true;
+    SourceRelease rel = source("musicbrainz", {t});
+    rel.upc = "0123";
+    rel.coverArt = "http://x/c.jpg";
+    CachedArtist artist;
+    ArtistSource as;
+    as.sourceId = "musicbrainz";
+    as.artistName = "David Bowie";
+    as.releases = {rel};
+    artist.answers = {as};
+    artist.tracklists["k"] = {t};
+    CatalogueResults page;
+    page.artists.push_back({"id", "isni", "Bowie"});
+    page.recordings.push_back(t.recording);
+
+    {
+        BrowseCache cache;
+        cache.open(path);
+        check(cache.size() == 0 && !cache.release("0123"), "a new cache is empty");
+        cache.storeRelease("0123", {rel});
+        cache.storeArtist("0:Bowie", artist);
+        cache.storePage("uri", page);
+    }
+    {
+        BrowseCache cache;
+        cache.open(path);
+        const auto r = cache.release("0123");
+        check(r && r->size() == 1 && (*r)[0].tracks.size() == 1 && (*r)[0].upc == "0123" &&
+                  (*r)[0].tracks[0].recording.artists.size() == 2 && (*r)[0].tracks[0].trackId == 7 &&
+                  (*r)[0].tracks[0].saved && (*r)[0].tracks[0].recording.durationMs == 214000,
+              "a release survives a restart");
+        const auto a = cache.artist("0:Bowie");
+        check(a && a->answers.size() == 1 && a->answers[0].releases.size() == 1 && a->tracklists.count("k") == 1,
+              "an artist survives a restart");
+        const auto p = cache.page("uri");
+        check(p && p->artists.size() == 1 && p->artists[0].name == "Bowie" && p->recordings.size() == 1,
+              "a catalogue page survives a restart");
+        check(!cache.release("other"), "a key never stored is a miss");
+    }
+    {
+        // A damaged file is no file.
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << "BNK1garbage";
+        BrowseCache cache;
+        cache.open(path);
+        check(cache.size() == 0, "a damaged file is ignored");
+        cache.storeRelease("x", {rel});
+        BrowseCache again;
+        again.open(path);
+        check(again.release("x").has_value(), "the next save replaces a damaged file");
+    }
+    {
+        BrowseCache cache;
+        for (std::size_t i = 0; i < BrowseCache::kMaxEntries + 5; ++i) cache.storeRelease(std::to_string(i), {});
+        check(cache.size() == BrowseCache::kMaxEntries && !cache.release("0") &&
+                  cache.release(std::to_string(BrowseCache::kMaxEntries + 4)).has_value(),
+              "the oldest entries go first");
+    }
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
+    testBrowseCache();
     testUri();
     testSameTrack();
     testMerge();

@@ -48,6 +48,7 @@ protected:
 private:
     void fetch();
     void requestTracklists();
+    void remember(); ///< keeps what is shown for the next visit
     ArtistSource librarySource() const;
     std::string name(const std::vector<ArtistSource>& sources) const;
     std::string status(const std::string& name) const;

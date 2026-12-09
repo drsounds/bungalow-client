@@ -1,6 +1,7 @@
 #include "app/catalogue/CatalogueViews.h"
 
 #include "app/AppContext.h"
+#include "app/catalogue/BrowseCache.h"
 #include "app/catalogue/CatalogueEntities.h"
 #include "app/library/MusicEntityRepository.h"
 #include "service/ServiceManager.h"
@@ -61,7 +62,9 @@ void CatalogueView::navigate(const std::string& uri) {
     const auto parsed = CatalogueUri::parse(uri);
     if (!parsed) return;
     m_uri = *parsed;
-    m_results = {};
+    // The page as it was last fetched, this run or an earlier one, stands until it is fetched again.
+    const auto cached = BrowseCache::instance().page(m_uri.toString());
+    m_results = cached ? *cached : CatalogueResults();
     m_error.clear();
     m_state = State::Idle;
     m_latest->store(++m_sequence); // abandons the previous page's fetch
@@ -98,10 +101,14 @@ void CatalogueView::fetch() {
         } catch (const std::exception& failure) {
             error = failure.what();
         }
-        ui([this, sequence, latest, results, error] {
+        ui([this, sequence, latest, results, error, uri] {
             // Checked on the UI thread, where the view lives and dies.
             if (latest->load() != sequence) return;
-            m_results = std::move(*results);
+            // A failed fetch keeps the stale page, with the reason in the status line.
+            if (error.empty()) {
+                m_results = std::move(*results);
+                BrowseCache::instance().storePage(uri.toString(), m_results);
+            }
             m_error = error;
             m_state = error.empty() ? State::Loaded : State::Failed;
             refresh();

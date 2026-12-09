@@ -409,6 +409,7 @@ if(BUILD_TESTING)
     add_executable(bungalow-release-assembly-test
         bungalow/tests/ReleaseAssemblyTest.cpp
         bungalow/src/app/catalogue/ArtistAssembly.cpp
+        bungalow/src/app/catalogue/BrowseCache.cpp
         bungalow/src/app/catalogue/ReleaseAssembly.cpp
         bungalow/src/search/SearchGrouping.cpp)
     target_include_directories(bungalow-release-assembly-test PRIVATE bungalow/include space/include)
