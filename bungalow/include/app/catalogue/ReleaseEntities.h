@@ -62,10 +62,67 @@ private:
     std::size_t m_index;
 };
 
-/// The rows of the release view: the release, then its tracks. A track opens
-/// to the copies the sources have of it and the services that can play it; the
-/// release opens to each source's copy of the release, listing the tracks it
-/// lacks in red.
+/// The heading of another source's copy of the release, shown when the release is open.
+class VersionHeadingEntity final : public MusicEntity {
+public:
+    VersionHeadingEntity(std::shared_ptr<const AssembledRelease> release, std::size_t source)
+        : m_release(std::move(release)), m_source(source) {}
+
+    const SourceRelease& source() const { return m_release->sources[m_source]; }
+    std::string cover() const { return m_release->coverArt(m_source); }
+
+    std::string id() const override { return "version:" + source().sourceId; }
+    std::string name() const override { return source().title.empty() ? m_release->title : source().title; }
+    std::string uri() const override { return ""; }
+    bool        isPlayable() const override { return true; } // informational: not greyed out
+
+private:
+    std::shared_ptr<const AssembledRelease> m_release;
+    std::size_t m_source;
+};
+
+/// A track of another source's copy of the release. When that source lacks the
+/// track the row says so, in red, with the title the other sources give it.
+class VersionTrackEntity final : public MusicEntity {
+public:
+    VersionTrackEntity(std::shared_ptr<const AssembledRelease> release, std::size_t track, std::size_t source)
+        : m_release(std::move(release)), m_track(track), m_source(source) {}
+
+    bool missing() const { return m_release->tracks[m_track].on(m_source) == nullptr; }
+
+    std::string id() const override { return "version:" + m_release->sources[m_source].sourceId + ":" + std::to_string(m_track); }
+    std::string name() const override;
+    std::string uri() const override { return ""; }
+    bool        isPlayable() const override { return true; } // informational: not greyed out
+    std::string artistNames() const override;
+    std::string text(MusicColumn column) const override;
+
+private:
+    std::shared_ptr<const AssembledRelease> m_release;
+    std::size_t m_track;
+    std::size_t m_source;
+};
+
+/// Empty space after a block, so its picture ends before the next block starts.
+class SpacerEntity final : public MusicEntity {
+public:
+    explicit SpacerEntity(int height) : m_height(height) {}
+    int height() const { return m_height; }
+
+    std::string id() const override { return "spacer"; }
+    std::string name() const override { return ""; }
+    std::string uri() const override { return ""; }
+    bool        isPlayable() const override { return true; }
+
+private:
+    int m_height;
+};
+
+/// The rows of the release view, drawn after the mockups: the release as a
+/// heading with its cover, then its tracks as lines, a track opening to the
+/// copies the sources have of it and the services that can play it. The
+/// heading opens to the other sources' copies of the release: each a block of
+/// its own, with its source named, listing the tracks it lacks in red.
 class ReleaseDataSource final : public MusicEntityDataSource {
 public:
     ReleaseDataSource();
@@ -73,9 +130,31 @@ public:
     /// Replaces the rows with the release's, or with none when it is empty.
     void setRelease(const std::shared_ptr<const AssembledRelease>& release);
 
+    // The heading's arrow shows or hides the other copies of the release.
+    void rowExpanded(int row) override;
+    void rowCollapsed(int row) override;
     bool isRowExpandable(int row) override;
     std::vector<Detail> getRowDetails(int row) override;
     std::vector<std::string> getRowBadges(int row) override;
+
+    RowLook getRowLook(int row) override;
+    bool showsColumnHeader() override { return false; }
+    int  getImageInset() override { return kInset; }
+    bool drawsCard() override { return m_versionsShown; }
+    int  getColumnWeight(int column) override;
+
+    static constexpr int kInset = 136;           ///< room for a cover and its margins
+    static constexpr int kHeadingHeight = 36;
+    static constexpr int kRowHeight = 18;
+    static constexpr int kBlockGap = 12;         ///< space between blocks, at least
+
+private:
+    void rebuild();
+    /// The space after a block of @p tracks lines: enough to hold its cover.
+    static int spacerAfter(std::size_t tracks);
+
+    std::shared_ptr<const AssembledRelease> m_release;
+    bool m_versionsShown = false;
 };
 
 } // namespace catalogue

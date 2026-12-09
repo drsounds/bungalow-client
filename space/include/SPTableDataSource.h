@@ -55,6 +55,34 @@ class SPTableDataSource
             bool   missing = false; ///< drawn in red: something that should be here is not
         };
 
+        /// How a row is drawn when it isn't an ordinary line of cells. The default is
+        /// a striped line of the standard height.
+        struct RowLook {
+            enum Kind {
+                Line,      ///< cells in columns
+                Heading,   ///< a block's heading: title, label, and the block's picture
+                Spacer     ///< empty space, e.g. to let a block's picture end before the next one
+            };
+            Kind   kind = Line;
+            int    height = 0;        ///< pixels; 0 for the standard height
+            string title;             ///< Heading: the big text
+            string label;             ///< Heading: text at the right end, e.g. the source
+            string image;             ///< Heading: the picture shown in the inset at the left
+            bool   striped = true;    ///< Line: gets the skin's row background
+            bool   missing = false;   ///< Line: drawn in red
+            bool   dimFirst = false;  ///< Line: the first column (a number) is drawn faintly
+            bool   wrapBand = false;  ///< Line: when open, its area also holds the line itself
+        };
+        virtual RowLook getRowLook(int /*row*/) { return RowLook(); }
+        /// Whether the column headings are drawn.
+        virtual bool showsColumnHeader() { return true; }
+        /// Width kept free at the left of the rows for the pictures of Heading rows.
+        virtual int getImageInset() { return 0; }
+        /// Whether the rows sit on a rounded card.
+        virtual bool drawsCard() { return false; }
+        /// How wide the column is, relative to the others.
+        virtual int getColumnWeight(int /*column*/) { return 1; }
+
         /// Whether the table gives rows an expand/collapse arrow. Asked once
         /// per paint; rows that cannot expand just show no arrow.
         virtual bool supportsRowExpansion() { return false; }
@@ -68,6 +96,8 @@ class SPTableDataSource
         /// Called when the user opens a row, before its details are asked for,
         /// so the source can start collecting them.
         virtual void rowExpanded(int /*row*/) {}
+        /// Called when the user closes a row's area.
+        virtual void rowCollapsed(int /*row*/) {}
 
         virtual vector<int> getSelectedIndexes() { return vector<int>(); }
         virtual bool isIndexSelected (int index) { return false; }

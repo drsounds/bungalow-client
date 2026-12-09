@@ -64,34 +64,64 @@ namespace space {
             width = (this->getParentElement())->getWidth();
         }
         int columnY = y;
-
-        int left = 0;
-        int padding = 15;
-        int columnWidth = width / dataSource->getColumnCount();
-        const int rowH = 18;
-        SPColor fgColor = this->getForegroundColor();
-
         // Draw column headers first (sticky at columnY)
         if (columnY < 60) {
             columnY = this->getParentElement()->getAbsoluteBounds().y + 1;
         }
-        m_firstRowY = columnY + rowH;  // remember for hit-testing in mouseDown
+        refreshHeights();
+
+        const bool isDark = (this->getColorScheme() == SP_COLOR_SCHEME_DARK);
+        const bool showHeader = dataSource->showsColumnHeader();
+        const int headerH = showHeader ? kRowH : 0;
+        const int rowH = kRowH;
+
+        // A card behind everything, for a view that groups its rows into blocks.
+        if (dataSource->drawsCard()) {
+            const int cardH = headerH + rowTop(dataSource->getRowCount()) + 2 * kCardPad;
+            g->fillRoundedRectangle(x + 4, columnY, width - 8, cardH, 16,
+                                    isDark ? SPColor(52, 56, 64, 255) : SPColor(221, 225, 232, 255));
+        }
+
+        // Pictures of the blocks go in an inset at the left; the rows use the rest.
+        const int inset = std::max(0, dataSource->getImageInset());
+        const int fullX = x;
+        x += inset;
+        width -= inset;
+
+        int padding = 15;
+        const int numCols = std::max(1, dataSource->getColumnCount());
+        m_colLeft.assign(1, 0);
+        int totalWeight = 0;
+        for (int j = 0; j < numCols; j++) totalWeight += std::max(1, dataSource->getColumnWeight(j));
+        int weightSoFar = 0;
+        for (int j = 0; j < numCols; j++) {
+            weightSoFar += std::max(1, dataSource->getColumnWeight(j));
+            m_colLeft.push_back(width * weightSoFar / totalWeight);
+        }
+        const auto colLeft = [this](int j) { return m_colLeft[j]; };
+        const auto colWidth = [this](int j) { return m_colLeft[j + 1] - m_colLeft[j]; };
+        SPColor fgColor = this->getForegroundColor();
+
+        m_firstRowY = columnY + headerH;  // remember for hit-testing in mouseDown
         m_paintX = x;
-        m_columnWidth = columnWidth;
-        this->getSkin()->drawTableHeader(g, this, x, columnY, width, rowH);
-        left = 0;
-        for (int i = 0; i < dataSource->getColumnCount(); i++) {
-            string text = dataSource->getTextForColumn(i);
-            g->drawString(text, SPFontStyle("Tahoma", 13, 1, true, false), fgColor, x + padding + left, columnY + 1, columnWidth, rowH);
-            g->drawString(text, SPFontStyle("Tahoma", 13, 1, false, false), fgColor.lighten(-10), x + padding + left, columnY, columnWidth, rowH);
-            left += columnWidth;
+        if (showHeader) {
+            this->getSkin()->drawTableHeader(g, this, x, columnY, width, rowH);
+            for (int i = 0; i < dataSource->getColumnCount(); i++) {
+                string text = dataSource->getTextForColumn(i);
+                g->drawString(text, SPFontStyle("Tahoma", 13, 1, true, false), fgColor, x + padding + colLeft(i), columnY + 1, colWidth(i), rowH);
+                g->drawString(text, SPFontStyle("Tahoma", 13, 1, false, false), fgColor.lighten(-10), x + padding + colLeft(i), columnY, colWidth(i), rowH);
+            }
         }
 
         // Draw row backgrounds (zebra stripe) then row text
-        int rowY = columnY + rowH;
+        int rowY = columnY + headerH;
         const bool expandable = dataSource->supportsRowExpansion();
         for (int i = 0; i < dataSource->getRowCount(); i++) {
-            this->getSkin()->drawTableRow(g, this, i, x, rowY + rowTop(i), width, rowH, i);
+            const SPTableDataSource::RowLook look = dataSource->getRowLook(i);
+            if (look.kind != SPTableDataSource::RowLook::Line) continue;
+            // Lines that aren't striped still show their selection.
+            if (look.striped || isRowSelected(i))
+                this->getSkin()->drawTableRow(g, this, i, x, rowY + rowTop(i), width, heightOf(i), i);
         }
 
         // Full-view mode: extend zebra stripes into the empty area below the last row
@@ -119,15 +149,20 @@ namespace space {
             }
         }
 
-        rowY = columnY + rowH;
+        rowY = columnY + headerH;
         const SPColor selFgColor(95, 132, 180, 255);
         const SPColor unplayableDark(163, 100, 105, 255);   // #e3c8d4
         const SPColor unplayableLight(105,   0,  46, 255);  // #69002e
-        const bool isDark = (this->getColorScheme() == SP_COLOR_SCHEME_DARK);
-        const int numCols = dataSource->getColumnCount();
+        const SPColor missingColor(224, 64, 74, 255);
         for (int i = 0; i < dataSource->getRowCount(); i++) {
-            SPColor rowFg = fgColor;
+            const SPTableDataSource::RowLook look = dataSource->getRowLook(i);
             const int line = rowY;   // the row's own line; its expanded area follows
+            const int lineH = heightOf(i);
+            if (look.kind == SPTableDataSource::RowLook::Spacer) {
+                rowY += lineH;
+                continue;
+            }
+            SPColor rowFg = fgColor;
             auto *app = SPApplicationContext::current();
             if (!dataSource->isRowPlayable(i)) {
                 rowFg = isDark ? unplayableDark : unplayableLight;
@@ -142,6 +177,17 @@ namespace space {
             if (isRowSelected(i)) {
                 rowFg = selFgColor;
             }
+            if (look.missing) rowFg = missingColor;
+
+            const bool open = expandable && dataSource->isRowExpandable(i) && isRowExpanded(i);
+            if (look.kind == SPTableDataSource::RowLook::Heading) {
+                paintHeading(g, i, look, fullX, x, line, width, lineH, inset, rowFg);
+                rowY += rowSpan(i);
+                continue;
+            }
+            // A row that wraps its band sits inside it.
+            if (open && look.wrapBand) paintDetails(g, i, x, line, width, rowFg, true, true, false);
+
             if (m_showCursor && s_keyTarget == this && i == m_cursorRow) {
                 // Ctrl+arrows move the cursor apart from the selection: outline it.
                 const SPColor cursorColor(99, 149, 234, 255);
@@ -154,8 +200,8 @@ namespace space {
             for (int j = 0; j < numCols; j++) {
                 // Last column: draw a progress bar when progress >= 0
                 if (prog >= 0.f && j == numCols - 1) {
-                    int barX = x + j * columnWidth + padding;
-                    int barW = columnWidth - padding * 2;
+                    int barX = x + colLeft(j) + padding;
+                    int barW = colWidth(j) - padding * 2;
                     int barY = rowY + 4;
                     int barH = rowH - 8;
                     // Track background
@@ -167,21 +213,24 @@ namespace space {
                     if (filled > 0)
                         g->fillRectangle(barX, barY, filled, barH, SPColor(60, 120, 220, 220));
                 } else {
-                    left = x + (j * columnWidth) + padding + (j == 0 && expandable ? kArrowSlot - padding : 0);
+                    const int left = x + colLeft(j) + padding + (j == 0 && expandable ? kArrowSlot - padding : 0);
                     const SPFontStyle cellFont("Tahoma", 13, 1, false, false);
                     const CellKey key(i, j);
                     const string markup = dataSource->getMarkupForCell(j, i);
+                    // A track number is drawn fainter than the rest.
+                    SPColor cellFg = rowFg;
+                    if (look.dimFirst && j == 0) cellFg = SPColor(rowFg.getR(), rowFg.getG(), rowFg.getB(), 140);
                     if (markup.empty()) {
                         if (!m_cells.empty()) m_cells.erase(key);
                         string text = dataSource->getTextForCell(j, i);
-                        g->drawString(text, cellFont, rowFg, left, rowY + 1, columnWidth, rowH);
+                        g->drawString(text, cellFont, cellFg, left, rowY + 1, colWidth(j), rowH);
                     } else {
                         // Links keep the row's color, so selected, playing and
                         // unplayable rows still read as such.
                         SPTableCell &cell = m_cells[key];
                         cell.setMarkup(markup);
-                        cell.paint(g, cellFont, { left, rowY + 1, columnWidth - padding, rowH - 1, 0 },
-                                   rowFg, rowFg, key == m_hoverCell ? m_hoverLinkUri : string());
+                        cell.paint(g, cellFont, { left, rowY + 1, colWidth(j) - padding, rowH - 1, 0 },
+                                   cellFg, cellFg, key == m_hoverCell ? m_hoverLinkUri : string());
                     }
                 }
             }
@@ -196,7 +245,7 @@ namespace space {
                     badgeX -= 18;
                 }
                 if (isRowExpanded(i))
-                    paintDetails(g, i, x, line + rowH, width, rowFg);
+                    paintDetails(g, i, x, line, width, rowFg, look.wrapBand, !look.wrapBand, true);
             }
             rowY += rowSpan(i);
         }
@@ -221,8 +270,31 @@ namespace space {
         return lines > 0 ? lines * kDetailLineH + 2 * kDetailPad : 0;
     }
 
+    void SPTableElement::refreshHeights() {
+        m_heights.clear();
+        if (!dataSource) return;
+        const int rows = dataSource->getRowCount();
+        for (int row = 0; row < rows; row++) {
+            const int height = dataSource->getRowLook(row).height;
+            if (height > 0 && height != kRowH) m_heights[row] = height;
+        }
+    }
+
+    int SPTableElement::heightOf(int row) const {
+        const auto found = m_heights.find(row);
+        return found == m_heights.end() ? kRowH : found->second;
+    }
+
+    int SPTableElement::rowSpan(int row) const {
+        return heightOf(row) + detailHeight(row);
+    }
+
     int SPTableElement::rowTop(int row) const {
         int top = row * kRowH;
+        for (const auto& tall : m_heights) {
+            if (tall.first >= row) break;
+            top += tall.second - kRowH;
+        }
         for (int open : m_expanded) {
             if (open >= row) break;
             top += detailHeight(open);
@@ -236,10 +308,12 @@ namespace space {
         int offset = absoluteY - m_firstRowY;
         if (offset < 0) return -1;
         const int rowCnt = dataSource->getRowCount();
-        // Rows before the first open one are all kRowH tall.
+        // The rows that aren't kRowH tall: the open ones and the ones of their own height.
+        std::set<int> special(m_expanded.begin(), m_expanded.end());
+        for (const auto& tall : m_heights) special.insert(tall.first);
         int row = 0;
         int top = 0;
-        for (int open : m_expanded) {
+        for (int open : special) {
             if (open >= rowCnt) break;
             const int plain = open - row;   // rows of kRowH from row up to the open one
             if (offset < top + plain * kRowH) break;
@@ -247,7 +321,7 @@ namespace space {
             row = open;
             const int span = rowSpan(open);
             if (offset < top + span) {
-                if (inDetail) *inDetail = offset >= top + kRowH;
+                if (inDetail) *inDetail = offset >= top + heightOf(open);
                 return open;
             }
             top += span;
@@ -265,6 +339,8 @@ namespace space {
             dataSource->rowExpanded(row);
         } else if (!m_expanded.erase(row)) {
             return;
+        } else {
+            dataSource->rowCollapsed(row);
         }
         invalidate();
     }
@@ -277,18 +353,56 @@ namespace space {
         return found->second.get();
     }
 
-    // The area under an open row: a darker, rounded band with a border, and one line per detail.
-    void SPTableElement::paintDetails(SPGraphicsContext *g, int row, int x, int y, int width, const SPColor& color) {
+    // A block's heading: its picture in the inset, a big title, and a label at the right end.
+    void SPTableElement::paintHeading(SPGraphicsContext *g, int row, const SPTableDataSource::RowLook& look,
+                                      int fullX, int x, int y, int width, int height, int inset, const SPColor& color) {
+        if (inset > 0) {
+            const int size = inset - 2 * kCoverMargin;
+            const int coverX = fullX + kCoverMargin;
+            const int coverY = y + 2;
+            // Cover art is a PNG file; without one a plain square stands in.
+            SPImage *cover = iconFor(g, look.image);
+            if (cover) g->drawImage(cover, coverX, coverY, size, size);
+            else g->fillRectangle(coverX, coverY, size, size, SPColor(205, 210, 219, 255));
+            // The shadow along the right and bottom edges.
+            g->fillRectangle(coverX + size, coverY + 4, 3, size - 4, SPColor(0, 0, 0, 60));
+            g->fillRectangle(coverX + 4, coverY + size, size - 4, 3, SPColor(0, 0, 0, 60));
+        }
+        if (dataSource->supportsRowExpansion() && dataSource->isRowExpandable(row)) {
+            if (SPImage *arrow = iconFor(g, isRowExpanded(row) ? "icons/ic_expanded.png" : "icons/ic_expand.png"))
+                g->drawImage(arrow, x + 2, y + (height - 16) / 2, 16, 16);
+        }
+        const SPFontStyle titleFont("Tahoma", 19, 700, false, false);
+        const SPFontStyle labelFont("Tahoma", 14, 700, false, false);
+        int textW = width - kArrowSlot - 8;
+        if (!look.label.empty()) {
+            const int labelW = g->measureString(look.label, labelFont).width + 4;
+            g->drawString(look.label, labelFont, color, x + width - 12 - labelW, y + (height - 18) / 2 + 4, labelW, 20);
+            textW -= labelW + 12;
+        }
+        g->drawString(look.title, titleFont, color, x + kArrowSlot, y + (height - 24) / 2 + 2, textW, 26);
+    }
+
+    // The area of an open row: a darker, rounded band with a border, and one line per detail. It sits
+    // under the row, or around it when @p wrap. The band and its lines are drawn apart so a wrapped
+    // band can go behind its row.
+    void SPTableElement::paintDetails(SPGraphicsContext *g, int row, int x, int y, int width, const SPColor& color,
+                                      bool wrap, bool band, bool lines) {
         const vector<SPTableDataSource::Detail> details = dataSource->getRowDetails(row);
         if (details.empty()) return;
         const bool dark = getColorScheme() == SP_COLOR_SCHEME_DARK;
-        const int height = static_cast<int>(details.size()) * kDetailLineH + 2 * kDetailPad;
+        const int lineH = heightOf(row);
+        const int bandTop = wrap ? y : y + lineH;
+        const int height = static_cast<int>(details.size()) * kDetailLineH + 2 * kDetailPad + (wrap ? lineH : 0);
         const int left = x + 6, bandW = width - 12, radius = 6;
-        g->fillRoundedRectangle(left, y, bandW, height, radius, dark ? SPColor(0, 0, 0, 90) : SPColor(0, 0, 0, 30));
-        g->drawRoundedRectangle(left, y, bandW, height, radius, dark ? SPColor(255, 255, 255, 45) : SPColor(0, 0, 0, 70));
+        if (band) {
+            g->fillRoundedRectangle(left, bandTop, bandW, height, radius, dark ? SPColor(0, 0, 0, 90) : SPColor(0, 0, 0, 30));
+            g->drawRoundedRectangle(left, bandTop, bandW, height, radius, dark ? SPColor(255, 255, 255, 45) : SPColor(0, 0, 0, 70));
+        }
+        if (!lines) return;
 
         const SPFontStyle font("Tahoma", 12, 1, false, false);
-        int lineY = y + kDetailPad;
+        int lineY = y + lineH + kDetailPad;
         for (const auto& detail : details) {
             int textX = left + 12;
             if (SPImage *icon = iconFor(g, detail.icon)) {
@@ -321,11 +435,15 @@ namespace space {
 
     // ── Links ────────────────────────────────────────────────────────────────
     const SPTableCell *SPTableElement::cellAt(int x, int y, CellKey *key) const {
-        if (m_cells.empty() || m_columnWidth <= 0 || x < m_paintX) return nullptr;
+        if (m_cells.empty() || m_colLeft.size() < 2 || x < m_paintX) return nullptr;
         bool inDetail = false;
         const int row = locate(y, &inDetail);
         if (row < 0 || inDetail) return nullptr;
-        const CellKey found(row, (x - m_paintX) / m_columnWidth);
+        // The column whose span holds the point.
+        int column = static_cast<int>(std::upper_bound(m_colLeft.begin(), m_colLeft.end() - 1, x - m_paintX) -
+                                      m_colLeft.begin()) - 1;
+        if (column < 0) column = 0;
+        const CellKey found(row, column);
         const auto it = m_cells.find(found);
         if (it == m_cells.end()) return nullptr;
         if (key) *key = found;
@@ -405,7 +523,7 @@ namespace space {
             // or "rowdetaildblclicked" when it was on a line of the open area.
             int detail = -1;
             if (inDetail) {
-                const int into = me->getY() - m_firstRowY - rowTop(rowIdx) - kRowH - kDetailPad;
+                const int into = me->getY() - m_firstRowY - rowTop(rowIdx) - heightOf(rowIdx) - kDetailPad;
                 detail = std::max(0, into / kDetailLineH);
             }
             auto* dblArgs = new SPTableRowEventArgs(rowIdx, detail);

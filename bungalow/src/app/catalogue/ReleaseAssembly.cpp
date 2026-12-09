@@ -82,6 +82,13 @@ bool sameTrack(const SourceTrack& a, const SourceTrack& b) {
     return leftArtists.empty() || rightArtists.empty() || leftArtists == rightArtists;
 }
 
+std::string AssembledRelease::coverArt(std::size_t source) const {
+    if (source < sources.size() && !sources[source].coverArt.empty()) return sources[source].coverArt;
+    for (const auto& other : sources)
+        if (!other.coverArt.empty()) return other.coverArt;
+    return "";
+}
+
 AssembledRelease assembleRelease(const std::string& upc, std::vector<SourceRelease> sources) {
     AssembledRelease release;
     release.upc = upc;
@@ -146,6 +153,7 @@ SourceRelease fetchSourceRelease(service::MusicCatalogueService& catalogue, cons
         source.title = release->title;
         source.artist = release->artist;
         source.releaseDate = release->releaseDate;
+        source.coverArt = release->coverArtUri;
         if (!release->id.empty())
             for (auto& recording : catalogue.browseRecordingsByRelease(release->id, 0, kTrackLimit)) {
                 SourceTrack track;

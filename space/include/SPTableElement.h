@@ -3,6 +3,7 @@
 #include "SPElement.h"
 #include "SPDragDrop.h"
 #include "SPTableCell.h"
+#include "SPTableDataSource.h"
 #include <chrono>
 #include <functional>
 #include <map>
@@ -165,7 +166,6 @@ class SPTableElement : public SPElement, public SPDropTarget
         std::map<CellKey, SPTableCell> m_cells;
         const SPTableCell *cellAt(int x, int y, CellKey *key = nullptr) const;
         int m_paintX = 0;        // window x of the first column (set during paint)
-        int m_columnWidth = 0;   // (set during paint)
         CellKey m_hoverCell { -1, -1 };  // the cell whose link is under the pointer
         string m_pressedLink;    // the link the left button went down on
         CellKey m_pressedCell { -1, -1 };
@@ -194,13 +194,24 @@ class SPTableElement : public SPElement, public SPDropTarget
         SPImage *iconFor(SPGraphicsContext *g, const string& path);
         /// Height of the row's expanded area, 0 when closed.
         int detailHeight(int row) const;
-        int rowSpan(int row) const { return kRowH + detailHeight(row); }
+        /// The height of the row's own line, and with its open area.
+        int heightOf(int row) const;
+        int rowSpan(int row) const;
+        /// Rereads which rows have a height of their own (RowLook::height).
+        void refreshHeights();
+        std::map<int, int> m_heights;   // row -> height, for the rows that aren't kRowH tall
+        std::vector<int> m_colLeft;     // each column's left edge from the first, and the right edge of the last
+        void paintHeading(SPGraphicsContext *g, int row, const SPTableDataSource::RowLook& look,
+                          int fullX, int x, int y, int width, int height, int inset, const SPColor& color);
         /// Row and whether the y is in its expanded area; row -1 when none.
         int locate(int absoluteY, bool *inDetail = nullptr) const;
-        void paintDetails(SPGraphicsContext *g, int row, int x, int y, int width, const SPColor& color);
+        void paintDetails(SPGraphicsContext *g, int row, int x, int y, int width, const SPColor& color,
+                          bool wrap, bool band, bool lines);
         static constexpr int kDetailLineH = 18;
         static constexpr int kDetailPad   = 4;
         static constexpr int kArrowSlot   = 20;  // width of the arrow before the first column
+        static constexpr int kCardPad     = 8;   // space below the last row inside a card
+        static constexpr int kCoverMargin = 8;   // space around a block's picture
         int m_dropIndex = -1;
         static constexpr int kRowH = 18;
 

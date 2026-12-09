@@ -3,6 +3,8 @@
 #include "app/catalogue/CatalogueEntities.h"
 #include "service/AvailabilityResolver.h"
 
+#include <algorithm>
+
 namespace space {
 namespace app {
 namespace catalogue {
@@ -69,63 +71,148 @@ std::string AssembledTrackEntity::text(MusicColumn column) const {
     }
 }
 
+// ── VersionTrackEntity ───────────────────────────────────────────────────────
+
+std::string VersionTrackEntity::name() const {
+    const AssembledTrack& track = m_release->tracks[m_track];
+    const TrackVersion* version = track.on(m_source);
+    return version ? version->track.recording.title : track.title();
+}
+
+std::string VersionTrackEntity::artistNames() const {
+    const AssembledTrack& track = m_release->tracks[m_track];
+    const TrackVersion* version = track.on(m_source);
+    const auto& recording = version ? version->track.recording : track.primary().track.recording;
+    return recording.artist;
+}
+
+std::string VersionTrackEntity::text(MusicColumn column) const {
+    const AssembledTrack& track = m_release->tracks[m_track];
+    const TrackVersion* version = track.on(m_source);
+    switch (column) {
+    case MusicColumn::Number:   return formatTrackNumber(version ? version->track.number : track.number);
+    case MusicColumn::Duration: return version ? formatDuration(version->track.recording.durationMs) : "";
+    default:                    return MusicEntity::text(column);
+    }
+}
+
 // ── ReleaseDataSource ────────────────────────────────────────────────────────
 
 ReleaseDataSource::ReleaseDataSource()
-    : MusicEntityDataSource({MusicColumn::Number, MusicColumn::Name, MusicColumn::Artists, MusicColumn::Isrc,
-                             MusicColumn::Saved, MusicColumn::Duration}) {}
+    : MusicEntityDataSource({MusicColumn::Number, MusicColumn::Name, MusicColumn::Artists, MusicColumn::Saved,
+                             MusicColumn::Duration}) {}
+
+int ReleaseDataSource::getColumnWeight(int column) {
+    // The number is narrow, the title the widest.
+    static const int kWeights[] = {1, 6, 4, 1, 1};
+    return column >= 0 && column < 5 ? kWeights[column] : 1;
+}
+
+int ReleaseDataSource::spacerAfter(std::size_t tracks) {
+    const int block = kHeadingHeight + static_cast<int>(tracks) * kRowHeight;
+    const int cover = kInset - 16;
+    return std::max(kBlockGap, cover + kBlockGap - block);
+}
 
 void ReleaseDataSource::setRelease(const std::shared_ptr<const AssembledRelease>& release) {
-    if (!release || release->empty()) {
-        setEntities(std::vector<std::shared_ptr<const MusicEntity>>());
-        return;
-    }
+    m_release = release;
+    rebuild();
+}
+
+void ReleaseDataSource::rebuild() {
     std::vector<std::shared_ptr<const MusicEntity>> rows;
-    rows.push_back(std::make_shared<AssembledReleaseEntity>(release));
-    for (std::size_t i = 0; i < release->tracks.size(); ++i)
-        rows.push_back(std::make_shared<AssembledTrackEntity>(release, i));
+    if (m_release && !m_release->empty()) {
+        const auto& release = m_release;
+        rows.push_back(std::make_shared<AssembledReleaseEntity>(release));
+        for (std::size_t i = 0; i < release->tracks.size(); ++i)
+            rows.push_back(std::make_shared<AssembledTrackEntity>(release, i));
+        rows.push_back(std::make_shared<SpacerEntity>(spacerAfter(release->tracks.size())));
+        if (m_versionsShown) {
+            for (std::size_t source = 1; source < release->sources.size(); ++source) {
+                rows.push_back(std::make_shared<VersionHeadingEntity>(release, source));
+                for (std::size_t i = 0; i < release->tracks.size(); ++i)
+                    rows.push_back(std::make_shared<VersionTrackEntity>(release, i, source));
+                rows.push_back(std::make_shared<SpacerEntity>(spacerAfter(release->tracks.size())));
+            }
+        }
+    }
     setEntities(rows);
 }
 
+void ReleaseDataSource::rowExpanded(int row) {
+    if (rowAs<AssembledReleaseEntity>(row)) {
+        m_versionsShown = true;
+        rebuild();
+    } else {
+        MusicEntityDataSource::rowExpanded(row); // a track: starts asking the services
+    }
+}
+
+void ReleaseDataSource::rowCollapsed(int row) {
+    if (row == 0 && m_versionsShown) {
+        m_versionsShown = false;
+        rebuild();
+    }
+}
+
 bool ReleaseDataSource::isRowExpandable(int row) {
+    if (rowAs<AssembledReleaseEntity>(row)) return m_release && m_release->sources.size() > 1;
     // A track may be playable on a service that isn't a catalogue, which is found when it is opened.
-    return rowAs<AssembledTrackEntity>(row) || rowAs<AssembledReleaseEntity>(row);
+    return rowAs<AssembledTrackEntity>(row) != nullptr;
+}
+
+SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
+    RowLook look;
+    look.kind = RowLook::Line;
+    if (const auto release = rowAs<AssembledReleaseEntity>(row)) {
+        look.kind = RowLook::Heading;
+        look.height = kHeadingHeight;
+        look.title = release->name();
+        look.image = m_release->coverArt(0);
+    } else if (const auto version = rowAs<VersionHeadingEntity>(row)) {
+        look.kind = RowLook::Heading;
+        look.height = kHeadingHeight;
+        look.title = version->name();
+        look.label = version->source().sourceName;
+        look.image = version->cover();
+    } else if (const auto spacer = rowAs<SpacerEntity>(row)) {
+        look.kind = RowLook::Spacer;
+        look.height = spacer->height();
+    } else if (const auto track = rowAs<AssembledTrackEntity>(row)) {
+        // Every other line of a block is striped, from its first.
+        look.striped = track->track().number % 2 == 1;
+        look.dimFirst = true;
+        look.wrapBand = true;
+    } else if (const auto copy = rowAs<VersionTrackEntity>(row)) {
+        look.missing = copy->missing();
+        look.dimFirst = true;
+        // Lines alternate from the block's first; the heading is the row before it.
+        int index = 0;
+        for (int back = row - 1; back >= 0 && rowAs<VersionTrackEntity>(back); --back) ++index;
+        look.striped = index % 2 == 0;
+    }
+    return look;
 }
 
 std::vector<SPTableDataSource::Detail> ReleaseDataSource::getRowDetails(int row) {
     std::vector<Detail> details;
-    if (const auto release = rowAs<AssembledReleaseEntity>(row)) {
-        const AssembledRelease& assembled = release->release();
-        for (std::size_t s = 0; s < assembled.sources.size(); ++s) {
-            const SourceRelease& source = assembled.sources[s];
-            std::string heading = source.title.empty() ? assembled.title : source.title;
-            if (!source.artist.empty()) heading += "  (" + source.artist + ")";
-            details.push_back({heading, source.library ? "icons/MusicFile.svg" : "", "", "", source.sourceName, false});
-            for (const auto& track : assembled.tracks) {
-                const TrackVersion* version = track.on(s);
-                const std::string title = version ? version->track.recording.title : track.title();
-                details.push_back({line(track.number, title), "", "", "", version ? "" : "not on " + source.sourceName,
-                                   !version});
-            }
-        }
-        for (const auto& failure : assembled.failures) details.push_back({failure, "", "", "", "", true});
-        return details;
-    }
-
+    // The heading's arrow opens the blocks, not an area of its own.
     const auto track = rowAs<AssembledTrackEntity>(row);
     if (!track) return details;
     const AssembledRelease& assembled = track->release();
     std::vector<std::string> shown; // sources whose copy is listed, so a service isn't listed twice
+    bool first = true;
     for (const auto& version : track->track().versions) {
         const SourceRelease& source = assembled.sources[version.source];
-        const std::string title = version.track.recording.title;
-        if (source.library) {
-            details.push_back({line(version.track.number, title), "icons/MusicFile.svg", version.track.playUri, "",
-                               source.sourceName, false});
-        } else {
-            details.push_back({line(version.track.number, title), "", "", "", source.sourceName, false});
-        }
         shown.push_back(source.sourceId);
+        // The row itself is the first copy.
+        if (first) {
+            first = false;
+            continue;
+        }
+        details.push_back({line(version.track.number, version.track.recording.title),
+                           source.library ? "icons/MusicFile.svg" : "", source.library ? version.track.playUri : "", "",
+                           source.sourceName, false});
     }
 
     // The services that can play it: found by ISRC or else by title and artist.
@@ -137,7 +224,10 @@ std::vector<SPTableDataSource::Detail> ReleaseDataSource::getRowDetails(int row)
             details.push_back({"Looking for this track on your services\xE2\x80\xA6", "", "", "", "", false});
         } else {
             for (const auto& version : availability.versions) {
-                if (version.local) continue; // the library's copy is listed above
+                if (version.local && track->libraryVersion()) {
+                    // The library's copy is the row or listed above.
+                    continue;
+                }
                 bool listed = false;
                 for (const auto& id : shown) listed = listed || id == version.serviceId;
                 if (listed) continue;
@@ -152,7 +242,7 @@ std::vector<SPTableDataSource::Detail> ReleaseDataSource::getRowDetails(int row)
 }
 
 std::vector<std::string> ReleaseDataSource::getRowBadges(int row) {
-    // The release row has no badge of its own; a track shows the services that can play it.
+    // Only a track shows the services that can play it.
     return rowAs<AssembledTrackEntity>(row) ? MusicEntityDataSource::getRowBadges(row) : std::vector<std::string>();
 }
 

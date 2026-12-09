@@ -34,6 +34,7 @@ struct SourceRelease {
     std::string title;
     std::string artist;
     std::string releaseDate;
+    std::string coverArt;            ///< a picture of the cover, "" for none
     std::vector<SourceTrack> tracks; ///< in the source's order
 };
 
@@ -68,6 +69,8 @@ struct AssembledRelease {
     std::vector<AssembledTrack> tracks;
 
     bool empty() const { return sources.empty(); }
+    /// Source @p source's cover, or when it has none the first one any source has.
+    std::string coverArt(std::size_t source) const;
 };
 
 /// Whether two sources' copies are the same recording: the same ISRC, or when

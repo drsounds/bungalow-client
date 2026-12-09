@@ -25,7 +25,8 @@ ReleaseView::ReleaseView(SPElement* parent, Database* db, service::Executor back
       m_catalogues(std::move(catalogues)) {
     auto source = std::make_unique<ReleaseDataSource>();
     m_source = source.get();
-    addPage("tracks", "Release", "bungalow:upc", std::move(source), true);
+    Page& page = addPage("tracks", "Release", "bungalow:upc", std::move(source), true);
+    page.table->fullView = false; // the blocks end where the release does
 }
 
 ReleaseView::~ReleaseView() {
@@ -41,6 +42,7 @@ void ReleaseView::navigate(const std::string& uri) {
     m_answers.clear();
     m_pending = 0;
     m_latest->store(++m_sequence); // abandons the previous release's answers
+    m_pages.front()->table->setRowExpanded(0, false); // the other releases belong to the previous one
     setTabBaseUri("bungalow:upc:" + m_upc);
     fetch();
     MusicBrowseView::navigate(uri);
@@ -84,6 +86,7 @@ SourceRelease ReleaseView::libraryRelease() const {
     source.title = release->name();
     source.artist = release->artistNames();
     source.releaseDate = release->release().releaseDate;
+    source.coverArt = release->release().coverArt;
     for (const auto& track : library.tracksForRelease(m_upc)) {
         SourceTrack entry;
         entry.recording.id = track->recording().isrc;
@@ -122,8 +125,9 @@ std::string ReleaseView::status() const {
 }
 
 void ReleaseView::onActivate(Page& page, int row) {
-    // The release plays its tracks, from the first.
-    playFrom(page, page.source->rowAs<AssembledReleaseEntity>(row) ? row + 1 : row);
+    // The release plays its tracks, from the first. The other copies of it are only listed.
+    if (page.source->rowAs<AssembledReleaseEntity>(row)) playFrom(page, row + 1);
+    else if (page.source->rowAs<AssembledTrackEntity>(row)) playFrom(page, row);
 }
 
 void ReleaseView::onContextMenu(Page& page, int row) {
