@@ -295,7 +295,14 @@ namespace space {
                 g->drawImage(icon, textX + (kArrowSlot - 15), lineY + 2, 14, 14);
             }
             textX += kArrowSlot + 8;
-            g->drawString(detail.text, font, color, textX, lineY + 1, bandW - (textX - left) - 8, kDetailLineH);
+            const SPColor lineColor = detail.missing ? SPColor(224, 64, 74, 255) : color;
+            int textW = bandW - (textX - left) - 8;
+            if (!detail.trailing.empty()) {
+                const int trailingW = g->measureString(detail.trailing, font).width + 4;
+                g->drawString(detail.trailing, font, lineColor, left + bandW - 8 - trailingW, lineY + 1, trailingW, kDetailLineH);
+                textW -= trailingW + 8;
+            }
+            g->drawString(detail.text, font, lineColor, textX, lineY + 1, textW, kDetailLineH);
             lineY += kDetailLineH;
         }
     }

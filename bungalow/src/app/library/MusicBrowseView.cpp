@@ -80,9 +80,17 @@ MusicBrowseView::Page& MusicBrowseView::addPage(const std::string& id,
 												const std::string& uri,
 												std::vector<MusicColumn> columns,
 												bool withStatus) {
+	return addPage(id, title, uri, std::make_unique<MusicEntityDataSource>(std::move(columns)), withStatus);
+}
+
+MusicBrowseView::Page& MusicBrowseView::addPage(const std::string& id,
+												const std::string& title,
+												const std::string& uri,
+												std::unique_ptr<MusicEntityDataSource> source,
+												bool withStatus) {
 	auto page = std::make_unique<Page>();
 	page->id = id;
-	page->source = std::make_unique<MusicEntityDataSource>(std::move(columns));
+	page->source = std::move(source);
 	if (auto* app = BungalowApp::current())
 		page->source->setAvailability(app->getAvailabilityResolver());
 

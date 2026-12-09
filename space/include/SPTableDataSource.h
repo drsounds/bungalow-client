@@ -51,6 +51,8 @@ class SPTableDataSource
             string icon;      ///< image to show before the text, "" for none
             string uri;       ///< what the line stands for, "" for none
             string service;   ///< the service the line is a version on, "" for none
+            string trailing;  ///< text drawn at the right end of the line, e.g. the source's name
+            bool   missing = false; ///< drawn in red: something that should be here is not
         };
 
         /// Whether the table gives rows an expand/collapse arrow. Asked once

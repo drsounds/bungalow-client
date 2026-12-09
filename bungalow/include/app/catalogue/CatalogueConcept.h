@@ -9,8 +9,9 @@ namespace app {
 
 /// Browsing remote music catalogues: the CATALOGS sidebar section with an
 /// entry per installed MusicCatalogueService (MusicBrainz, plugins, …), the
-/// artists, releases and recordings views they share, and a search provider
-/// over all of them.
+/// artists, releases and recordings views they share, a search provider over
+/// all of them, and the release view (bungalow:upc:<code>) that assembles one
+/// release from the library and every catalogue.
 class CatalogueConcept : public concepts::Concept {
 public:
     std::string getId() const override { return "catalogs"; }

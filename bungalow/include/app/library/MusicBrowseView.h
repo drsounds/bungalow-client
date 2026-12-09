@@ -60,6 +60,10 @@ namespace space {
             Page& addPage(const std::string& id, const std::string& title,
                           const std::string& uri, std::vector<MusicColumn> columns,
                           bool withStatus = false);
+            /** The same, with a data source of the view's own (a MusicEntityDataSource subclass). */
+            Page& addPage(const std::string& id, const std::string& title,
+                          const std::string& uri, std::unique_ptr<MusicEntityDataSource> source,
+                          bool withStatus = false);
 
             /** Point every tab at @p uri + "#<page id>" (for per-entity detail views). */
             void setTabBaseUri(const std::string& uri);

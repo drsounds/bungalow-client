@@ -406,6 +406,16 @@ if(BUILD_TESTING)
     target_include_directories(bungalow-search-grouping-test PRIVATE bungalow/include space/include)
     add_test(NAME bungalow-search-grouping-test COMMAND bungalow-search-grouping-test)
 
+    add_executable(bungalow-release-assembly-test
+        bungalow/tests/ReleaseAssemblyTest.cpp
+        bungalow/src/app/catalogue/ReleaseAssembly.cpp
+        bungalow/src/search/SearchGrouping.cpp)
+    target_include_directories(bungalow-release-assembly-test PRIVATE bungalow/include space/include)
+    if(TARGET nlohmann_json::nlohmann_json)
+        target_link_libraries(bungalow-release-assembly-test PRIVATE nlohmann_json::nlohmann_json)
+    endif()
+    add_test(NAME bungalow-release-assembly-test COMMAND bungalow-release-assembly-test)
+
     if(TARGET SQLite3::SQLite3)
         add_executable(bungalow-rootlist-test
             bungalow/tests/RootlistTest.cpp

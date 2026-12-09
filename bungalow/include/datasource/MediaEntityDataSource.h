@@ -51,9 +51,13 @@ public:
     std::vector<std::string> getRowBadges(int row) override;
     void rowExpanded(int row) override;
 
-private:
+protected:
     /** The request that asks the services about @p media; false when it can't be asked. */
     static bool requestFor(const MediaEntity& media, service::PlayRequest& request);
+    /** The resolver set by setAvailability(), null when there is none (or it is gone). */
+    std::shared_ptr<service::AvailabilityResolver> availabilityResolver() const { return m_availability.lock(); }
+
+private:
     /** A row without a local file that another service can play. */
     bool playableElsewhere(const MediaEntity& media) const;
 
