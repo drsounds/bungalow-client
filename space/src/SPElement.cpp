@@ -500,24 +500,27 @@ namespace space {
 		this->addEventListener("attributechanged", SPCallback(&SPElement::onAttributeChanged), this, this);
 	}
 
-	void SPElement::request(const string& method, const string &uri, const string &data) {
+	string SPElement::templateFor(const string& uri) {
 		const string prefix = "bungalow:";
-		if (uri.rfind(prefix, 0) != 0) {
-			this->loadXUL("./views/error.xml");
-			return;
-		}
-
+		if (uri.rfind(prefix, 0) != 0)
+			return "";
 		string route = uri.substr(prefix.size());
-		const size_t separator = route.find(':');
+		const size_t separator = route.find_first_of(":#?");
 		if (separator != string::npos)
 			route.resize(separator);
-		if (route != "start" && route != "artist") {
-			this->loadXUL("./views/error.xml");
-			return;
-		}
-
+		if (route != "start" && route != "artist")
+			return "";
 		const string filename = "./views/" + route + ".xml";
-		std::ifstream templateFile(filename, std::ios::binary);
+		if (!std::ifstream(filename, std::ios::binary))
+			return "";
+		return filename;
+	}
+
+	void SPElement::request(const string& method, const string &uri, const string &data) {
+		const string filename = templateFor(uri);
+		std::ifstream templateFile;
+		if (!filename.empty())
+			templateFile.open(filename, std::ios::binary);
 		if (!templateFile) {
 			this->loadXUL("./views/error.xml");
 			return;

@@ -53,6 +53,35 @@
 #include <fstream>
 #include <sstream>
 
+#include "SPTimer.h"
+
+#include <map>
+
+namespace {
+// SPTimer for Win32: a thread timer per pending task, run by the UI thread's
+// message loop.
+std::map<UINT_PTR, std::function<void()>>& pendingTimers() {
+    static std::map<UINT_PTR, std::function<void()>> pending;
+    return pending;
+}
+
+VOID CALLBACK runTimer(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    auto found = pendingTimers().find(id);
+    if (found == pendingTimers().end()) return;
+    auto task = std::move(found->second);
+    pendingTimers().erase(found);
+    task();
+}
+
+void installTimerScheduler() {
+    space::timer::setScheduler([](int delayMs, std::function<void()> task) {
+        const UINT_PTR id = SetTimer(nullptr, 0, static_cast<UINT>(delayMs), runTimer);
+        if (id) pendingTimers()[id] = std::move(task);
+    });
+}
+} // namespace
+
 BungalowApp* BungalowApp::s_instance = nullptr;
 
 using space::service::MediaService;
@@ -115,6 +144,8 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     // Swimming apps' JS timers and repaints
     space::win::installSwimmingScheduler();
 #endif
+    // Delayed tasks of the UI, such as the info bar's flash
+    installTimerScheduler();
 
     // The resources/ directory sits next to the executable or in an ancestor
     // directory (e.g. the repo root when running from build/ninja).

@@ -3,6 +3,8 @@
 
 #include "SPElement.h"
 
+#include <memory>
+
 namespace space {
     class SPButtonElement;
 
@@ -25,6 +27,10 @@ namespace space {
     /// Events: "dismiss" after the user closes the bar, "action" when the
     /// action button is clicked. Showing or hiding the bar re-lays out its
     /// parent, so the content below moves to make room.
+    ///
+    /// Each show() flashes the bar for its first second, between the skin's
+    /// sprite and the plain status colour, to catch the eye (needs the UI
+    /// backend's SPTimer scheduler; without one the bar just shows).
     class SPInfoBarElement : public SPElement {
     public:
         explicit SPInfoBarElement(SPElement *parent);
@@ -43,8 +49,11 @@ namespace space {
         bool isClosable();
         void setClosable(bool closable);
 
-        /// Sets the status and message and shows the bar.
+        /// Sets the status and message, shows the bar and flashes it.
         void show(SPInfoBarStatus status, const string& message);
+        /// Flashes the bar for a second.
+        void flash();
+        bool isFlashLit() const { return m_flashLit; }
         void show() override;
         void hide() override;
 
@@ -60,10 +69,16 @@ namespace space {
         int onCloseClicked(SPObject *sender, SPEventArgs *args);
         int onActionClicked(SPObject *sender, SPEventArgs *args);
         void relayoutParent();
+        void scheduleFlashStep(int generation);
 
         SPButtonElement *m_actionButton = nullptr;
         SPButtonElement *m_closeButton = nullptr;
         int m_textRight = 0;  ///< the message stops here, left of the buttons
+        bool m_flashLit = false;   ///< drawn in the plain status colour this moment
+        int m_flashGeneration = 0; ///< a new flash or a hide() ends the one running
+        int m_flashStep = 0;
+        /// Expires with the bar, so a pending flash step knows not to run.
+        std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     };
 }
 

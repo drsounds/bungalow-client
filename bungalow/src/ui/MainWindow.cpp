@@ -87,6 +87,20 @@ namespace ui {
     }
 
     // ── Helper: returns true if the string starts with a known bungalow scheme ─
+    // "scheme:rest" with no whitespace: a URI, not words to search for.
+    // "Song: Remix" is a search, "foo:bar" a URI.
+    static bool looksLikeUri(const string& text) {
+        if (text.empty() || !isalpha(static_cast<unsigned char>(text[0]))) return false;
+        size_t i = 1;
+        while (i < text.size() && (isalnum(static_cast<unsigned char>(text[i]))
+                                   || text[i] == '+' || text[i] == '-' || text[i] == '.'))
+            ++i;
+        if (i >= text.size() - 1 || text[i] != ':') return false;
+        for (unsigned char c : text)
+            if (isspace(c)) return false;
+        return true;
+    }
+
     static bool hasBungalowScheme(const string& uri) {
         return uri.rfind("bungalow:", 0) == 0
             || uri.rfind("space:",    0) == 0
@@ -210,6 +224,12 @@ namespace ui {
             return;
         }
         string normalized = normalizeScheme(uri);
+        // A URI no view opens stays where we are, with a warning, rather than
+        // landing on a "not found" page.
+        if (!this->viewStack->canNavigate(normalized)) {
+            if (infoBar) infoBar->show(SPInfoBarStatus::Warning, "Nothing in Bungalow opens \"" + uri + "\".");
+            return;
+        }
         this->viewStack->navigate(normalized);
         showCurrentUri(normalized);
         m_sidebar->select(normalized);
@@ -388,7 +408,7 @@ namespace ui {
         auto *ie = dynamic_cast<SPInputEventArgs*>(eventArgs);
         if (!ie) return 0;
         string query = ie->getText();
-        if (!hasBungalowScheme(query)) {
+        if (!hasBungalowScheme(query) && !looksLikeUri(query)) {
             query = "bungalow:search:" + query;
         }
         this->navigate(query);
@@ -401,8 +421,8 @@ namespace ui {
         if (!ie) return 0;
         string uri = ie->getText();
         if (uri.empty()) return 0;
-        // Anything that isn't a bungalow URI is treated as a search query
-        if (!hasBungalowScheme(uri)) {
+        // Anything that isn't a URI is treated as a search query
+        if (!hasBungalowScheme(uri) && !looksLikeUri(uri)) {
             uri = "bungalow:search:" + uri;
         }
         this->navigate(uri);

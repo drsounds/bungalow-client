@@ -59,6 +59,7 @@ namespace space {
      * the history stack before navigating, and clears the forward stack.
      **/
     void SPViewStackElement::navigate(const string& value) {
+        if (!canNavigate(value)) return;
         if (!currentUri.empty() && currentUri != value) {
             history.push(currentUri);
             while (!future.empty()) future.pop();
@@ -81,6 +82,15 @@ namespace space {
         currentUri = future.top();
         future.pop();
         navigateInternal(currentUri, NavigationIntent::Forward);
+    }
+
+    bool SPViewStackElement::canNavigate(const string& value) {
+        const string address = SPUri(value).getAddress();
+        for (auto* node : this->getChildNodes()) {
+            if (static_cast<SPViewElement *>(node)->acceptsUri(address))
+                return true;
+        }
+        return false;
     }
 
     bool SPViewStackElement::canGoBack() const {

@@ -90,6 +90,12 @@ other attributes. The bar fires `action` when its button is clicked. It fires
 parent is laid out again, so the content below moves to make room. Skins style
 each status with [`sp-infobar::<status>`](./skins.md#info-bars).
 
+To catch the eye, `show()` flashes the bar for its first second: it alternates
+between the plain, saturated status colour and the skin's sprite every 200 ms,
+then settles on the sprite. `flash()` does it again for a bar already shown.
+The steps run on `space::timer::after()` (`SPTimer.h`), a one-shot timer that
+each UI backend provides; without one the bar does not flash.
+
 ## Rich text and links
 
 A text body, a table cell and any label set with `setInnerHTML()` can use a

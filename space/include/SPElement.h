@@ -416,6 +416,9 @@ namespace space {
         explicit SPElement(SPElement *parent);
         virtual void request(const string &method, const string &uri,
                              const string &data);
+        // The ./views/<route>.xml template request() renders for a
+        // bungalow:<route>[:…] URI, or "" when there is none.
+        static string templateFor(const string &uri);
         virtual void onLoad();
         void loadXUL(const string &filename);
         /// Called when the src attribute changes: renders the template for

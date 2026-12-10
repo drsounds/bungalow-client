@@ -57,8 +57,8 @@ view that accepts the URI. See [Navigation](../architecture/navigation.md).
 | `bungalow:app:<id>[:<segment>…]` | An app bundle, or `https://<id>.apps.bungalow.se` | `WebConcept` |
 | `bungalow:store:<name or host>[:<path>…]` | A store page | `WebConcept` |
 | `bungalow:curator:<name or host>[:<path>…]` | A curator page | `WebConcept` |
-| `bungalow:artist:<isni>` | Artist page (`views/artist.xml`) | `SpaceView` (catch-all) |
-| anything else | `views/error.xml` | `SpaceView` (catch-all) |
+| `bungalow:artist:<isni>` | Artist page (`views/artist.xml`) | `SpaceView` |
+| anything else | Not opened: a warning in the info bar | none |
 
 A `#fragment` selects a tab in tab-bar views, for example `bungalow:start#test`.
 

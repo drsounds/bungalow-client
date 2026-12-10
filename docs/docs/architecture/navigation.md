@@ -45,9 +45,8 @@ public:
 
 The stack keeps back and forward history stacks, the active view and the current
 URI. It routes a URI to the **last** registered view that accepts it. That is
-why `MainWindow` mounts the catch-all `SpaceView` (which accepts everything)
-first: every view contributed later wins over it, and `SpaceView` only handles
-URIs nobody else claims.
+why `MainWindow` mounts `SpaceView` first: every view contributed later wins
+over it, and `SpaceView` only handles the template URIs nobody else claims.
 
 Views stay mounted after their first use, so heavy views such as embedded
 browsers keep their state while you navigate elsewhere. `navigateBack()` and
@@ -57,16 +56,21 @@ going back inside its own history.
 :::tip
 A view can only be reached once it is registered, through a feature's
 `createViews()`, `ConceptContext::registerView()` or
-`SPViewStackElement::registerView()`. If no view accepts a URI, the catch-all
-`SpaceView` renders it as a template, or `views/error.xml` if there is none.
+`SPViewStackElement::registerView()`. If no view accepts a URI,
+`SPViewStackElement::navigate()` does nothing, and `MainWindow::navigate()`
+stays on the current view and shows a warning in the
+[info bar](../space/elements-and-xul.md#info-bars) instead of a "not found"
+page. `SPViewStackElement::canNavigate(uri)` tells you beforehand.
 :::
 
-## The catch-all `SpaceView`
+## The template view `SpaceView`
 
 `SpaceView` is an `SPSpiderViewElement`, a tab-bar view. `navigate(uri)` sets
 its `src` attribute to the URI, and Space then renders the matching XUL
 template from `views/`, for example `bungalow:start` → `views/start.xml` and
-`bungalow:artist:…` → `views/artist.xml`. See [Templates](../space/templates.md).
+`bungalow:artist:…` → `views/artist.xml`. It accepts only URIs that have a
+template, as `SPElement::templateFor(uri)` reports. See
+[Templates](../space/templates.md).
 
 ## The `bungalow:` URI space
 
@@ -91,7 +95,7 @@ in use:
 | `bungalow:search:<query>`, `bungalow:search?q=<query>` | `SearchView` | `SearchConcept` |
 | `musik:federated:user:<handle>:playlist:<uuid>[:<body>]` | `PlaylistView` (federated playlist, RFC-0001) | `PlaylistConcept` |
 | `musik:playlist:git:<base62 URL>` | `PlaylistView` (playlist in a git repository, RFC-0003) | `PlaylistConcept` |
-| `bungalow:artist:<isni>`, anything else | template from `views/` | `SpaceView` |
+| `bungalow:start`, `bungalow:artist:<isni>` | template from `views/` | `SpaceView` |
 
 The complete list, including entity URIs, is in
 [URI schemes](../reference/uri-schemes.md).
@@ -100,10 +104,13 @@ The complete list, including entity URIs, is in
 
 The header has back and forward buttons, a search field and an address field:
 
-* Text entered in the **search field** that isn't a `bungalow:` URI becomes
-  `bungalow:search:<text>`.
-* The **address field** is shown when "Full Width" is enabled in settings.
-  Anything that isn't a `bungalow:` URI is treated as a search.
+* Text entered in the **search field** is opened as a URI when it looks like
+  one: a scheme, a colon and more, with no spaces (`foo:bar`,
+  `musik:isrc:…`, `https://…`). Anything else becomes
+  `bungalow:search:<text>`, so `Song: Remix` is a search. A URI that no view
+  opens leaves you where you are, with an orange warning in the info bar.
+* The **address field** is shown when "Full Width" is enabled in settings. It
+  treats text the same way.
 * The current URI is mirrored in the address field, or in the search field when
   the address field is hidden.
 

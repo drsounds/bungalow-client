@@ -26,7 +26,10 @@ namespace space {
         SPViewStackElement();
         SPViewStackElement(SPElement *parent);
         void registerView(SPViewElement *view);
+        // Shows the view that accepts the uri; does nothing when none does.
         void navigate(const string& uri);
+        // Whether any view accepts the uri.
+        bool canNavigate(const string& uri);
         void goBack();
         void goForward();
         bool canGoBack() const;

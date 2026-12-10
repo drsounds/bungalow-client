@@ -5,6 +5,7 @@
 #include "SPEventArgs.h"
 #include "SPGraphicsContext.h"
 #include "SPSkin.h"
+#include "SPTimer.h"
 
 #include <algorithm>
 #include <optional>
@@ -19,6 +20,9 @@ namespace space {
         constexpr int kCloseWidth = 22;
         constexpr int kMinActionWidth = 60;
         constexpr int kDefaultHeight = 32;
+        // The flash: lit, unlit, lit, unlit, lit, each this long; one second in all.
+        constexpr int kFlashSteps = 5;
+        constexpr int kFlashStepMs = 200;
 
         /// Fill when the skin has no sprite for the status, and icon colour on a sprite.
         SPColor statusColor(SPInfoBarStatus status) {
@@ -122,6 +126,28 @@ namespace space {
         this->set("status", toString(status));
         this->setInnerText(message);
         this->show();
+        this->flash();
+    }
+
+    void SPInfoBarElement::flash() {
+        const int generation = ++m_flashGeneration;
+        m_flashStep = 0;
+        m_flashLit = true;
+        this->invalidate();
+        this->scheduleFlashStep(generation);
+    }
+
+    void SPInfoBarElement::scheduleFlashStep(int generation) {
+        std::weak_ptr<bool> alive = m_alive;
+        const bool scheduled = timer::after(kFlashStepMs, [this, alive, generation] {
+            if (alive.expired() || generation != m_flashGeneration) return;
+            ++m_flashStep;
+            m_flashLit = m_flashStep < kFlashSteps && m_flashStep % 2 == 0;
+            this->invalidate();
+            if (m_flashStep < kFlashSteps) this->scheduleFlashStep(generation);
+        });
+        // Without a scheduler there is no flash, only the bar.
+        if (!scheduled) m_flashLit = false;
     }
 
     void SPInfoBarElement::show() {
@@ -136,6 +162,8 @@ namespace space {
     }
 
     void SPInfoBarElement::hide() {
+        ++m_flashGeneration;
+        m_flashLit = false;
         if (!this->isVisible()) return;
         SPElement::hide();
         this->relayoutParent();
@@ -199,13 +227,15 @@ namespace space {
 
         // The skin draws the sp-infobar::<status> sprite; without one the bar
         // is a plain fill in the status colour.
+        // While the flash is lit, the plain status colour stands in for the sprite.
         SPSkin *skin = this->getSkin();
-        const bool skinned = skin && skin->drawElement(c, this, "", sp_rectangle { x, y, width, height, 0 });
+        const bool skinned = !m_flashLit && skin &&
+                             skin->drawElement(c, this, "", sp_rectangle { x, y, width, height, 0 });
         if (!skinned)
             c->fillRectangle(x, y, width, height, fill);
 
         const SPColor white(255, 255, 255, 255);
-        std::optional<SPColor> skinText = skin ? skin->getTextColor(this, "") : std::nullopt;
+        std::optional<SPColor> skinText = skin && skinned ? skin->getTextColor(this, "") : std::nullopt;
         // The stock sprites are light, the plain fills saturated.
         const SPColor textColor = skinText.value_or(skinned ? SPColor(26, 26, 26, 255) : white);
         // On a sprite the icon carries the status colour; on the plain fill,

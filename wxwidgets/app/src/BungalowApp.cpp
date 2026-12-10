@@ -50,6 +50,33 @@
 #include <wx/stdpaths.h>
 #include <wx/filename.h>
 
+#include "SPTimer.h"
+
+#include <wx/timer.h>
+
+namespace {
+// SPTimer for wxWidgets: a one-shot wxTimer per pending task, which deletes
+// itself once it has run.
+class OneShotTimer : public wxTimer {
+public:
+    explicit OneShotTimer(std::function<void()> task) : m_task(std::move(task)) {}
+    void Notify() override {
+        auto task = std::move(m_task);
+        delete this;
+        task();
+    }
+
+private:
+    std::function<void()> m_task;
+};
+
+void installTimerScheduler() {
+    space::timer::setScheduler([](int delayMs, std::function<void()> task) {
+        (new OneShotTimer(std::move(task)))->StartOnce(delayMs);
+    });
+}
+} // namespace
+
 wxIMPLEMENT_APP(BungalowApp);
 
 // ── Position-timer event table ────────────────────────────────────────────────
@@ -105,6 +132,8 @@ bool BungalowApp::OnInit(){
     // Swimming apps' JS timers and repaints
     space::platform::wxwidgets::installSwimmingScheduler();
 #endif
+    // Delayed tasks of the UI, such as the info bar's flash
+    installTimerScheduler();
 
     // Resolve the resources/ directory: it sits next to the executable, or
     // one level up when the binary lives in a build subdirectory.
