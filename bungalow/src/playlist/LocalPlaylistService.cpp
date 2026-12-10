@@ -1,5 +1,6 @@
 #include "playlist/LocalPlaylistService.h"
 
+#include "playlist/PlaylistPolicy.h"
 #include "playlist/Upsl.h"
 
 #include "Database.h"
@@ -59,6 +60,7 @@ service::PlaylistService::Permissions LocalPlaylistService::getPermissions(const
 }
 
 std::string LocalPlaylistService::createPlaylist(const std::string& name) {
+    policy::checkName(name);
     const std::string handle = m_handle ? m_handle() : Upsl::defaultHandle();
     const std::string id = m_db.createPlaylist(name, handle);
     if (id.empty()) throw std::runtime_error("The playlist could not be created.");
@@ -73,11 +75,13 @@ void LocalPlaylistService::deletePlaylist(const std::string& uri) {
 std::string LocalPlaylistService::applyChanges(const std::string& uri, const std::vector<PlaylistChange>& changes,
                                                const std::string&) {
     if (!isOwn(uri)) throw std::runtime_error("Only your own playlists can be changed.");
+    policy::checkChanges(changes);
     const auto before = getPlaylist(uri);
     if (!before) throw std::runtime_error("This playlist could not be found.");
     Playlist after = *before;
     if (!playlist::applyChanges(after, changes))
         throw std::runtime_error("The playlist has changed; the change no longer fits it.");
+    policy::checkSize(after);
 
     const std::string id = Upsl::parse(uri)->playlistId;
     if (after.items != before->items && !m_db.setPlaylistRefs(id, after.refs()))

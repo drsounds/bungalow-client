@@ -2,6 +2,7 @@
 
 #ifdef BUNGALOW_GIT
 
+#include "playlist/PlaylistPolicy.h"
 #include "playlist/Xspf.h"
 
 #include <ctime>
@@ -595,6 +596,7 @@ service::PlaylistService::Permissions GitPlaylistService::getPermissions(const s
 }
 
 std::string GitPlaylistService::createPlaylist(const std::string& name) {
+    policy::checkName(name);
     const std::string userBase = base();
     if (userBase.empty())
         throw std::runtime_error("Choose where your playlists are hosted in Settings first.");
@@ -670,6 +672,7 @@ std::string GitPlaylistService::applyChanges(const std::string& uri, const std::
     if (!remote) throw std::runtime_error("Not a git playlist: " + uri);
     if (!isOwn(*remote))
         throw std::runtime_error("This playlist isn't yours to change. Fork it to make a copy of your own.");
+    policy::checkChanges(changes, message);
     std::lock_guard<std::mutex> lock(m_mutex);
     RepoPtr repo = requireClone(clonePath(*remote));
     const std::string branch = branchOf(repo.get());
@@ -678,6 +681,7 @@ std::string GitPlaylistService::applyChanges(const std::string& uri, const std::
     Playlist playlist = readPlaylist(repo.get(), *tip, remote->name());
     if (!playlist::applyChanges(playlist, changes))
         throw std::runtime_error("The playlist has changed; the change no longer fits it.");
+    policy::checkSize(playlist);
     const git_oid id = commitPlaylist(repo.get(), branch, playlist, {*tip},
                                       message.empty() ? describe(changes) : message);
     return hex(id);
@@ -760,6 +764,7 @@ std::string GitPlaylistService::receiveRevisions(const std::string& uri,
     if (!remote) throw std::runtime_error("Not a git playlist: " + uri);
     if (!isOwn(*remote))
         throw std::runtime_error("This playlist isn't yours to change. Fork it to make a copy of your own.");
+    for (const auto& revision : revisions) policy::checkChanges(revision.changes, revision.message);
     std::lock_guard<std::mutex> lock(m_mutex);
     RepoPtr repo = requireClone(clonePath(*remote));
     const std::string branch = branchOf(repo.get());

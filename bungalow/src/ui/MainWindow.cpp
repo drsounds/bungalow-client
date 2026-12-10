@@ -16,6 +16,7 @@
 #include "SPWindowElement.h"
 #include "SPSplitterElement.h"
 #include "SPNavigateEventArgs.h"
+#include "SPContentPolicy.h"
 #include "SPInfoBarElement.h"
 #include "SPTreeItem.h"
 #include "SPViewStackElement.h"
@@ -198,6 +199,11 @@ namespace ui {
 
     void MainWindow::navigate(const string& uri) const
     {
+        // Typed, pasted, searched for or followed: no peer-to-peer file sharing.
+        if (const auto verdict = policy::checkIncoming(uri); !verdict) {
+            policy::report(verdict.reason);
+            return;
+        }
         // Web links, e.g. <a href="https://…"> in a label.
         if (isWebUrl(uri)) {
             openWebUrl(uri);
@@ -286,6 +292,8 @@ namespace ui {
         // Notices between the header and the body; hidden until showMessage().
         infoBar = (SPInfoBarElement *)this->getElementById("infobar");
         infoBar->hide();
+        // What the content policy refuses (a pasted magnet link, say) is said there.
+        policy::setReporter([this](const string& message) { showMessage(SPInfoBarStatus::Warning, message); });
 
         body = (SPHBoxElement *)this->getElementById("body");
         body->setFlex(1);
@@ -424,7 +432,9 @@ namespace ui {
         return 0;
     }
 
-    MainWindow::~MainWindow() = default;
+    MainWindow::~MainWindow() {
+        policy::setReporter(nullptr);
+    }
 
     SPViewStackElement *MainWindow::getViewStack() {
         return this->viewStack;

@@ -1,12 +1,16 @@
 // The playlist model: changes and how they apply, diffs, three-way merges,
-// the row helpers, the JSON form, XSPF and git playlist URIs.
+// the row helpers, the JSON form, XSPF, git playlist URIs, and the policy
+// that keeps playlists to references and metadata.
 
 #include "playlist/Playlist.h"
+#include "playlist/PlaylistPolicy.h"
+#include "playlist/Upsl.h"
 #include "playlist/Xspf.h"
 #include "playlist/git/GitPlaylistUri.h"
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -200,11 +204,89 @@ void testXspf() {
     check(!xspf::read("<playlist>").has_value(), "broken XML");
     const auto foreign = xspf::read(
         "<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\"><trackList>"
-        "<track><location> http://example.com/a.mp3 </location><extension application=\"x\"><title>no</title>"
+        "<track><location> http://example.com/a </location><extension application=\"x\"><title>no</title>"
         "</extension></track><track><title>no location</title></track></trackList></playlist>");
-    check(foreign && foreign->items.size() == 1 && foreign->items[0].uri == "http://example.com/a.mp3" &&
+    check(foreign && foreign->items.size() == 1 && foreign->items[0].uri == "http://example.com/a" &&
               foreign->items[0].title.empty(),
           "a foreign XSPF: trimmed locations, extensions and location-less tracks ignored");
+}
+
+// The policy: what a change may put in a playlist, and what is kept of a
+// playlist read from elsewhere or written out.
+std::string thrown(const std::function<void()>& f) {
+    try {
+        f();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return {};
+}
+
+void testPolicy() {
+    const PlaylistItem good("musik:isrc:GBAYE0601498");
+    check(policy::checkItem(good).empty(), "a musik: reference is a shareable entry");
+    check(thrown([&] { policy::checkChanges({PlaylistChange::insert(0, {good})}); }).empty(),
+          "inserting references is allowed");
+
+    const std::string magnet = thrown([] {
+        policy::checkChanges({PlaylistChange::insert(0, {PlaylistItem("magnet:?xt=urn:btih:abc")})});
+    });
+    check(magnet.find("BitTorrent") != std::string::npos, "a magnet link is refused: " + magnet);
+    check(!thrown([] { policy::checkChanges({PlaylistChange::insert(0, {PlaylistItem("file:///C:/a.mp3")})}); })
+               .empty(),
+          "a local file is refused");
+    check(!thrown([] {
+              policy::checkChanges({PlaylistChange::insert(0, {PlaylistItem("https://x.example/a.flac")})});
+          }).empty(),
+          "a direct link to an audio file is refused");
+    PlaylistItem smuggled("musik:isrc:A");
+    smuggled.title = std::string(600, 'A');  // a file, base64 encoded, in the title
+    check(!thrown([&] { policy::checkChanges({PlaylistChange::insert(0, {smuggled})}); }).empty(),
+          "encoded data in a title is refused");
+    check(!thrown([] { policy::checkChanges({PlaylistChange::rename(std::string(300, 'n') + " x")}); }).empty(),
+          "an over-long name is refused");
+    check(!thrown([] { policy::checkChanges({PlaylistChange::describe("ed2k://|file|a.zip|1|abc|/")}); }).empty(),
+          "a peer-to-peer link in the description is refused");
+    check(!thrown([] { policy::checkChanges({}, "see magnet:?xt=urn:btih:abc"); }).empty(),
+          "a peer-to-peer link in the change's message is refused");
+    check(!thrown([] {
+              policy::checkChanges({PlaylistChange::insert(
+                  0, std::vector<PlaylistItem>(policy::kMaxItems + 1, PlaylistItem("musik:isrc:A")))});
+          }).empty(),
+          "too many entries are refused");
+    check(thrown([] { policy::checkChanges({PlaylistChange::remove(0, 1), PlaylistChange::move(0, 1, 2)}); })
+              .empty(),
+          "removing and moving entries is allowed");
+
+    // Someone else's repository.
+    const auto read = xspf::read(
+        "<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\"><title>Mix</title><trackList>"
+        "<track><location>musik:isrc:A</location><title>Kept</title></track>"
+        "<track><location>magnet:?xt=urn:btih:abc</location></track>"
+        "<track><location>https://t.example/album.torrent</location></track>"
+        "<track><location>file:///home/x/a.mp3</location></track>"
+        "<track><location>data:audio/mpeg;base64,SUQz</location></track>"
+        "<track><location>musik:isrc:B</location><title>" + std::string(400, 'Q') + "</title></track>"
+        "</trackList></playlist>");
+    check(read && read->items.size() == 2 && read->items[0].uri == "musik:isrc:A" &&
+              read->items[0].title == "Kept" && read->items[1].uri == "musik:isrc:B" && read->items[1].title.empty(),
+          "reading XSPF keeps references and metadata only");
+
+    // Writing out.
+    Playlist mixed = make("musik:isrc:A,file:///C:/Music/a.mp3,musik:isrc:B", "Mine");
+    const std::string xml = xspf::write(mixed);
+    check(xml.find("file:") == std::string::npos && xml.find("musik:isrc:B") != std::string::npos,
+          "writing XSPF leaves local files out");
+
+    // A link carrying a playlist.
+    Upsl link;
+    link.handle = "@me@localhost";
+    link.playlistId = "7b0e1c4e-0000-4000-8000-000000000000";
+    link.name = "Shared";
+    link.refs = {"musik:isrc:A", "C:\\Music\\a.mp3", "magnet:?xt=urn:btih:abc", "musik:isrc:B"};
+    const auto parsed = Upsl::parse(link.embeddedUri());
+    check(parsed && parsed->refs == std::vector<std::string>({"musik:isrc:A", "musik:isrc:B"}),
+          "a shared link carries only shareable references");
 }
 
 void testGitUris() {
@@ -263,6 +345,7 @@ int main() {
     testJson();
     testXspf();
     testGitUris();
+    testPolicy();
     if (failures == 0) std::cout << "All playlist tests passed\n";
     return failures == 0 ? 0 : 1;
 }

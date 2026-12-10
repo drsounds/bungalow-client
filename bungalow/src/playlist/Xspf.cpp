@@ -1,5 +1,7 @@
 #include "playlist/Xspf.h"
 
+#include "playlist/PlaylistPolicy.h"
+
 #include <expat.h>
 
 #include <cstdlib>
@@ -98,7 +100,11 @@ struct Reader {
 
 } // namespace
 
-std::string write(const Playlist& playlist) {
+std::string write(const Playlist& given) {
+    // Only references and metadata leave: checkChanges() keeps anything else
+    // out, and this keeps it out of a repository whatever got in.
+    Playlist playlist = given;
+    policy::sanitize(playlist);
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                       "<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n";
     element(out, "  ", "title", playlist.name);
@@ -142,6 +148,8 @@ std::optional<Playlist> read(const std::string& xml, std::string* error) {
         if (error) *error = "not an XSPF playlist";
         return std::nullopt;
     }
+    // Someone else's repository may hold anything; keep what can be shared.
+    policy::sanitize(reader.playlist);
     return reader.playlist;
 }
 

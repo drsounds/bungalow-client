@@ -1,4 +1,5 @@
 #include "PlatformUi.h"
+#include "SPContentPolicy.h"
 
 #include <Windows.h>
 #include <ShlObj.h>
@@ -478,6 +479,11 @@ std::string showFolderDialog(const std::string& title, const std::string& initia
 
 void openExternalUrl(const std::string& url) {
     if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return;
+    // A web page may still link to a .torrent file or a magnet: redirect.
+    if (const auto verdict = space::policy::checkIncoming(url); !verdict) {
+        space::policy::report(verdict.reason);
+        return;
+    }
     ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 

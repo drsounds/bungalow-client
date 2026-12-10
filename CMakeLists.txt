@@ -400,6 +400,13 @@ if(BUILD_TESTING)
     target_include_directories(bungalow-string-test PRIVATE space/include)
     add_test(NAME bungalow-string-test COMMAND bungalow-string-test)
 
+    # What may come in (no peer-to-peer file-sharing links) and go out (no files).
+    add_executable(bungalow-content-policy-test
+        space/tests/SPContentPolicyTest.cpp
+        space/src/SPContentPolicy.cpp)
+    target_include_directories(bungalow-content-policy-test PRIVATE space/include)
+    add_test(NAME bungalow-content-policy-test COMMAND bungalow-content-policy-test)
+
     add_executable(bungalow-xml-parser-test
         space/tests/SPXmlParserTest.cpp
         space/src/SPXmlParser.cpp)
@@ -421,7 +428,8 @@ if(BUILD_TESTING)
 
     add_executable(bungalow-search-grouping-test
         bungalow/tests/SearchGroupingTest.cpp
-        bungalow/src/search/SearchGrouping.cpp)
+        bungalow/src/search/SearchGrouping.cpp
+        space/src/SPContentPolicy.cpp)
     target_include_directories(bungalow-search-grouping-test PRIVATE bungalow/include space/include)
     add_test(NAME bungalow-search-grouping-test COMMAND bungalow-search-grouping-test)
 
@@ -444,12 +452,14 @@ if(BUILD_TESTING)
             bungalow/src/models/SPSession.cpp
             bungalow/src/playlist/LocalPlaylistService.cpp
             bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/PlaylistPolicy.cpp
+            space/src/SPContentPolicy.cpp
             bungalow/src/playlist/RootlistEvents.cpp
             bungalow/src/playlist/RootlistManager.cpp
             bungalow/src/playlist/Upsl.cpp
             bungalow/src/service/PlaylistService.cpp
             bungalow/src/service/SessionCipher.cpp)
-        target_include_directories(bungalow-rootlist-test PRIVATE bungalow/include)
+        target_include_directories(bungalow-rootlist-test PRIVATE bungalow/include space/include)
         target_link_libraries(bungalow-rootlist-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
         if(WIN32)
             target_link_libraries(bungalow-rootlist-test PRIVATE crypt32)
@@ -460,10 +470,12 @@ if(BUILD_TESTING)
         add_executable(bungalow-playlist-test
             bungalow/tests/PlaylistTest.cpp
             bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/PlaylistPolicy.cpp
+            space/src/SPContentPolicy.cpp
             bungalow/src/playlist/Upsl.cpp
             bungalow/src/playlist/Xspf.cpp
             bungalow/src/playlist/git/GitPlaylistUri.cpp)
-        target_include_directories(bungalow-playlist-test PRIVATE bungalow/include)
+        target_include_directories(bungalow-playlist-test PRIVATE bungalow/include space/include)
         target_link_libraries(bungalow-playlist-test PRIVATE nlohmann_json::nlohmann_json EXPAT::EXPAT)
         add_test(NAME bungalow-playlist-test COMMAND bungalow-playlist-test)
 
@@ -473,6 +485,8 @@ if(BUILD_TESTING)
                 bungalow/tests/GitPlaylistTest.cpp
                 bungalow/src/models/SPSession.cpp
                 bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/PlaylistPolicy.cpp
+                space/src/SPContentPolicy.cpp
                 bungalow/src/playlist/Upsl.cpp
                 bungalow/src/playlist/Xspf.cpp
                 bungalow/src/playlist/git/GitHubPlaylistService.cpp
@@ -481,7 +495,7 @@ if(BUILD_TESTING)
                 bungalow/src/service/HttpClient.cpp
                 bungalow/src/service/PlaylistService.cpp
                 bungalow/src/service/SessionCipher.cpp)
-            target_include_directories(bungalow-git-playlist-test PRIVATE bungalow/include)
+            target_include_directories(bungalow-git-playlist-test PRIVATE bungalow/include space/include)
             target_link_libraries(bungalow-git-playlist-test PRIVATE
                 bungalow-git nlohmann_json::nlohmann_json EXPAT::EXPAT)
             if(WIN32)
@@ -494,6 +508,8 @@ if(BUILD_TESTING)
                 bungalow/tests/RadiclePlaylistTest.cpp
                 bungalow/src/models/SPSession.cpp
                 bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/PlaylistPolicy.cpp
+                space/src/SPContentPolicy.cpp
                 bungalow/src/playlist/Upsl.cpp
                 bungalow/src/playlist/Xspf.cpp
                 bungalow/src/playlist/git/GitPlaylistService.cpp
@@ -502,7 +518,7 @@ if(BUILD_TESTING)
                 bungalow/src/service/PlaylistService.cpp
                 bungalow/src/service/Process.cpp
                 bungalow/src/service/SessionCipher.cpp)
-            target_include_directories(bungalow-radicle-playlist-test PRIVATE bungalow/include)
+            target_include_directories(bungalow-radicle-playlist-test PRIVATE bungalow/include space/include)
             target_link_libraries(bungalow-radicle-playlist-test PRIVATE
                 bungalow-git nlohmann_json::nlohmann_json EXPAT::EXPAT)
             if(WIN32)
@@ -640,13 +656,15 @@ if(BUILD_TESTING)
             bungalow/src/plugin/ComServiceAdapter.cpp
             bungalow/src/plugin/PluginManager.cpp
             bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/PlaylistPolicy.cpp
+            space/src/SPContentPolicy.cpp
             bungalow/src/service/PlaylistService.cpp
             bungalow/src/service/AccountManager.cpp
             bungalow/src/service/MediaService.cpp
             bungalow/src/service/MusicService.cpp
             bungalow/src/service/ServiceManager.cpp
             bungalow/src/service/SessionCipher.cpp)
-        target_include_directories(bungalow-plugin-test PRIVATE bungalow/include)
+        target_include_directories(bungalow-plugin-test PRIVATE bungalow/include space/include)
         target_compile_definitions(bungalow-plugin-test PRIVATE
             BUNGALOW_TEST_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-plugin>"
             BUNGALOW_TEST_CATALOGUE_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-catalogue-plugin>")
@@ -666,13 +684,15 @@ if(BUILD_TESTING)
                 bungalow/src/plugin/PluginManager.cpp
                 bungalow/src/plugin/PythonHost.cpp
                 bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/PlaylistPolicy.cpp
+                space/src/SPContentPolicy.cpp
                 bungalow/src/service/PlaylistService.cpp
                 bungalow/src/service/AccountManager.cpp
                 bungalow/src/service/MediaService.cpp
                 bungalow/src/service/MusicService.cpp
                 bungalow/src/service/ServiceManager.cpp
                 bungalow/src/service/SessionCipher.cpp)
-            target_include_directories(bungalow-python-plugin-test PRIVATE bungalow/include)
+            target_include_directories(bungalow-python-plugin-test PRIVATE bungalow/include space/include)
             target_compile_definitions(bungalow-python-plugin-test PRIVATE
                 BUNGALOW_TEST_PYTHON_HOME="${CMAKE_BINARY_DIR}/python"
                 BUNGALOW_TEST_PYTHON_PLUGIN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/bungalow/examples/plugin")

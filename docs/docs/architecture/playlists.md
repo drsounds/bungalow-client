@@ -217,6 +217,40 @@ so a Radicle playlist is an ordinary git playlist (RFC-0003) whose URL is
   or `wsl -d <distribution>`. Under WSL, the service's paths are passed as
   `/mnt/<drive>/…`.
 
+## What a playlist may hold
+
+Playlists are shared: as git and Radicle repositories, and as federated links
+that carry the whole playlist. So a playlist holds only references to works
+and short metadata, never files (`playlist/PlaylistPolicy.h`, built on
+`SPContentPolicy.h`):
+
+- **Entries** are URIs that name a work. These are refused: local files and
+  paths (`file:`, `C:\…`, `/home/…`), content embedded in the URI (`data:`,
+  `blob:`), file-transfer protocols (`ftp:`, `sftp:`, `smb:`, …), direct links
+  to audio, video or archive files, file-hosting services, and links to
+  peer-to-peer file-sharing networks.
+- **Metadata** (names, titles, artists, descriptions, revision messages) is
+  plain text with a length limit. Text with control characters, long runs of
+  encoded data, or peer-to-peer links is refused. A playlist holds at most
+  10,000 entries.
+
+`policy::checkChanges()` runs before the local, git and plugin services apply
+a change, so a refused entry never gets in. The user sees the reason as the
+change's error. What comes from elsewhere is sanitized as it is read: XSPF
+from a repository, a federated link, or a plugin's playlist. Refused entries
+are dropped and refused metadata is cleared. What goes out is sanitized
+again: `xspf::write()` and `Upsl::embeddedUri()`. Playlists already in the
+local database are left as they are, but their links share only what passes.
+
+Peer-to-peer file-sharing links are also refused wherever they come into the
+client. These are BitTorrent (`magnet:`, `.torrent` files, info hashes),
+eDonkey (`ed2k:`), Direct Connect (`dchub:`, `adc:`), Gnutella, the Thunder,
+FlashGet and QQ download links, Kazaa (`sig2dat:`) and Usenet `.nzb` files.
+The check covers text pasted into tables and text fields, navigation (the
+address bar, search and links), and URLs opened in the system browser. Links
+are found anywhere in the text, percent-encoded or not. The refusal is shown
+in the info bar.
+
 ## In the client
 
 `app::registerPlaylistServices` registers the local service, then (in a build

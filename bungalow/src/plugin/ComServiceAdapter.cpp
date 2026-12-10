@@ -4,6 +4,7 @@
 #include "service/MusicCatalogueService.h"
 #include "service/MusicService.h"
 #include "service/PlaylistService.h"
+#include "playlist/PlaylistPolicy.h"
 
 #include <nlohmann/json.hpp>
 
@@ -449,7 +450,10 @@ public:
         return read("playlists", [&] {
             const auto parsed = nlohmann::json::parse(*json);
             if (!parsed.is_array()) throw std::invalid_argument("not an array");
-            for (const auto& entry : parsed) out.push_back(playlist::playlistFromJson(entry));
+            for (const auto& entry : parsed) {
+                out.push_back(playlist::playlistFromJson(entry));
+                playlist::policy::sanitize(out.back());
+            }
             return out;
         });
     }
@@ -462,6 +466,7 @@ public:
         return read("a playlist", [&] {
             Playlist found = playlist::playlistFromJson(nlohmann::json::parse(*json));
             if (found.uri.empty()) found.uri = uri;
+            playlist::policy::sanitize(found);
             return std::optional<Playlist>(std::move(found));
         });
     }
@@ -479,6 +484,7 @@ public:
     }
 
     std::string createPlaylist(const std::string& name) override {
+        playlist::policy::checkName(name);
         return text("create playlists", required, [&](IString** o, IString** e) {
             return playlists().CreatePlaylist(name.c_str(), o, e);
         }).value_or(std::string());
@@ -492,6 +498,7 @@ public:
 
     std::string applyChanges(const std::string& uri, const std::vector<PlaylistChange>& changes,
                              const std::string& message) override {
+        playlist::policy::checkChanges(changes, message);
         const std::string json = playlist::toJson(changes).dump();
         return text("change playlists", required, [&](IString** o, IString** e) {
             return playlists().ApplyChanges(uri.c_str(), json.c_str(), message.c_str(), o, e);
@@ -523,11 +530,13 @@ public:
         return read("a playlist", [&] {
             Playlist found = playlist::playlistFromJson(nlohmann::json::parse(*json));
             if (found.uri.empty()) found.uri = uri;
+            playlist::policy::sanitize(found);
             return std::optional<Playlist>(std::move(found));
         });
     }
 
     std::string receiveRevisions(const std::string& uri, const std::vector<PlaylistRevision>& revisions) override {
+        for (const auto& revision : revisions) playlist::policy::checkChanges(revision.changes, revision.message);
         const std::string json = playlist::toJson(revisions).dump();
         return text("take revisions", required, [&](IString** o, IString** e) {
             return playlists().ReceiveRevisions(uri.c_str(), json.c_str(), o, e);
