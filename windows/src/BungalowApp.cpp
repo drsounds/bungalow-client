@@ -3,6 +3,7 @@
 
 #include "BungalowApp.h"
 #include "app/musicbrainz/MusicBrainzService.h"
+#include "app/mopidy/MopidyMusicService.h"
 #include "app/catalogue/BrowseCache.h"
 #include "PlayContext.h"
 #include "SPElement.h"
@@ -181,8 +182,12 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
         m_python->loadDirectory(std::filesystem::path(space::platform::homeDir()) / "Bungalow", *m_plugins,
                                 space::plugin::PluginSource::External);
     }
-    // Last, so the services with an exact match come first in the chooser.
+    // Last, so the services with an exact match come first in the chooser;
+    // Mopidy's matches are of music, so before YouTube's.
+    registerMopidy();
     registerYouTube();
+    // Which of them the user turned on or off.
+    space::views::ConfigView::applyServiceChoices(m_services);
     m_resolutionStore = std::make_unique<space::service::ResolutionStore>(m_database->handle());
     m_coordinator = std::make_unique<PlaybackCoordinator>(m_services, m_resolutionStore.get());
     m_coordinator->setExecutors(m_worker->executor(), ui);
@@ -293,9 +298,44 @@ void BungalowApp::shutdown() {
     m_plugins.reset();
     m_python.reset();
     m_services.shutdownAll();
+    // Takes the Mopidy that was started with it.
+    m_mopidyHost.reset();
     m_resolutionStore.reset();
     m_queueEntries.clear();
     m_queueIndex = -1;
+}
+
+namespace {
+
+// Whether the Mopidy endpoint is on this machine, so that WSL's Mopidy is the one it names.
+bool isLocalEndpoint(const std::string& endpoint) {
+    if (endpoint.empty()) return true;
+    return endpoint.find("://127.0.0.1") != std::string::npos ||
+           endpoint.find("://localhost") != std::string::npos ||
+           endpoint.find("://[::1]") != std::string::npos;
+}
+
+} // namespace
+
+// Mopidy runs in WSL; its audio comes out of WSLg, so nothing here plays it.
+void BungalowApp::registerMopidy() {
+    m_mopidyHost = std::make_unique<space::win::WslMopidyHost>();
+    space::app::mopidy::MopidyMusicService::Config config;
+    config.endpoint = [] {
+        const std::string endpoint = space::views::ConfigView::getMopidyEndpoint();
+        return endpoint.empty() ? space::app::mopidy::kDefaultEndpoint : endpoint;
+    };
+    // Called on the worker, when playing needs a Mopidy that doesn't answer.
+    config.ensureRunning = [this] {
+        if (!space::views::ConfigView::getMopidyAutoStart() ||
+            !isLocalEndpoint(space::views::ConfigView::getMopidyEndpoint()))
+            return false;
+        return m_mopidyHost->start(space::views::ConfigView::getMopidyWslDistro(),
+                                   space::views::ConfigView::getMopidyCommand());
+    };
+    config.background = m_worker->executor();
+    config.ui = m_uiExecutor;
+    m_services.registerService(std::make_unique<space::app::mopidy::MopidyMusicService>(std::move(config)));
 }
 
 // YouTube plays in an embedded browser, so it needs a build with CEF.

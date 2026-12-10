@@ -5,6 +5,7 @@
 #include "app/database/DatabaseFeature.h"
 #include "app/downloads/DownloadsFeature.h"
 #include "app/library/LibraryConcept.h"
+#include "app/mopidy/MopidyConcept.h"
 #include "app/music/MusicConcept.h"
 #include "app/playlist/PlaylistConcept.h"
 #include "app/search/SearchConcept.h"
@@ -27,6 +28,7 @@ void registerBuiltins(feature::FeatureManager& features, concepts::ConceptManage
     // Before the catalogues: they share a worker, and a slow one would hold
     // up the video search.
     concepts.registerAspect(std::make_unique<youtube::YouTubeConcept>());
+    concepts.registerAspect(std::make_unique<mopidy::MopidyConcept>());
     concepts.registerAspect(std::make_unique<CatalogueConcept>());
     features.registerAspect(std::make_unique<DownloadsFeature>());
     features.registerAspect(std::make_unique<AccountsFeature>());

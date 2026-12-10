@@ -49,6 +49,7 @@ YouTubeSearchProvider::YouTubeSearchProvider(Config config)
 YouTubeSearchProvider::~YouTubeSearchProvider() = default;
 
 std::vector<search::SearchResult> YouTubeSearchProvider::search(const std::string& query) {
+    if (m_config.enabled && !m_config.enabled()) return {};
     const auto first = query.find_first_not_of(" \t");
     if (first == std::string::npos) return {};
     const std::string wanted = query.substr(first, query.find_last_not_of(" \t") - first + 1);

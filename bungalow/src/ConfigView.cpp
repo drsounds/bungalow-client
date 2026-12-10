@@ -6,6 +6,7 @@
 #include "SPInputElement.h"
 #include "app/AppContext.h"
 #include "app/musicbrainz/MusicBrainzService.h"
+#include "app/mopidy/MopidyMusicService.h"
 #include "service/ServiceManager.h"
 #include "SPEventArgs.h"
 #include "SPWindowElement.h"
@@ -336,6 +337,55 @@ ConfigView::ConfigView(SPElement *parent) : SPViewElement(parent) {
     m_youTubeApiKeyInput->setHeight(28);
     this->appendChild(m_youTubeApiKeyInput);
 
+    // ── Services section ───────────────────────────────────────────────────
+    // Which services find and play music. A turned-off one stays installed
+    // but is never asked.
+    makeLabel(this, "Services (the ones used to find and play music)", 20);
+    if (auto* services = app::serviceManager()) {
+        for (auto* service : services->getAllServices<service::Service>()) {
+            ServiceToggle toggle;
+            toggle.id = service->getId();
+            toggle.name = service->getName();
+            toggle.button = makeButton(this, toggle.name, 220, 28);
+            toggle.button->addEventListener(
+                "click",
+                reinterpret_cast<SPCallback>(&ConfigView::onServiceClicked),
+                this, toggle.button
+            );
+            m_serviceToggles.push_back(std::move(toggle));
+        }
+    }
+
+    // ── Mopidy section ─────────────────────────────────────────────────────
+    // Mopidy plays through a music server, on Windows one running in WSL.
+    makeLabel(this, "Mopidy server URL (empty for http://127.0.0.1:6680/mopidy/rpc)", 20);
+
+    m_mopidyEndpointInput = new SPInputElement(this);
+    m_mopidyEndpointInput->setId("mopidyEndpointInput");
+    m_mopidyEndpointInput->setHeight(28);
+    this->appendChild(m_mopidyEndpointInput);
+
+    m_mopidyAutoStartButton = makeButton(this, "Start Mopidy in WSL when needed: On", 260, 28);
+    m_mopidyAutoStartButton->addEventListener(
+        "click",
+        reinterpret_cast<SPCallback>(&ConfigView::onMopidyAutoStartClicked),
+        this, m_mopidyAutoStartButton
+    );
+
+    makeLabel(this, "WSL distribution running Mopidy (empty for the default one)", 20);
+
+    m_mopidyDistroInput = new SPInputElement(this);
+    m_mopidyDistroInput->setId("mopidyDistroInput");
+    m_mopidyDistroInput->setHeight(28);
+    this->appendChild(m_mopidyDistroInput);
+
+    makeLabel(this, "Command that starts Mopidy in WSL (empty for mopidy)", 20);
+
+    m_mopidyCommandInput = new SPInputElement(this);
+    m_mopidyCommandInput->setId("mopidyCommandInput");
+    m_mopidyCommandInput->setHeight(28);
+    this->appendChild(m_mopidyCommandInput);
+
     loadSettings();
 }
 
@@ -423,6 +473,54 @@ string ConfigView::getYouTubeApiKey() {
     return "";
 }
 
+static nlohmann::json readSettings() {
+    std::ifstream file(ConfigView::getSettingsPath());
+    if (file.is_open()) {
+        std::ostringstream ss;
+        ss << file.rdbuf();
+        const nlohmann::json obj = nlohmann::json::parse(ss.str(), nullptr, false);
+        if (obj.is_object()) return obj;
+    }
+    return nlohmann::json::object();
+}
+
+static string stringSetting(const char* key, const string& fallback) {
+    const nlohmann::json obj = readSettings();
+    return obj.contains(key) && obj.at(key).is_string() ? obj.at(key).get<string>() : fallback;
+}
+
+string ConfigView::getMopidyEndpoint() {
+    return stringSetting("mopidyEndpoint", "");
+}
+
+string ConfigView::getMopidyWslDistro() {
+    return stringSetting("mopidyWslDistro", "");
+}
+
+string ConfigView::getMopidyCommand() {
+    return stringSetting("mopidyCommand", "");
+}
+
+bool ConfigView::getMopidyAutoStart() {
+    const nlohmann::json obj = readSettings();
+    return obj.contains("mopidyAutoStart") && obj.at("mopidyAutoStart").is_boolean()
+        ? obj.at("mopidyAutoStart").get<bool>() : true;
+}
+
+map<string, bool> ConfigView::getServiceChoices() {
+    map<string, bool> choices;
+    const nlohmann::json obj = readSettings();
+    if (obj.contains("services") && obj.at("services").is_object())
+        for (const auto& [id, value] : obj.at("services").items())
+            if (value.is_boolean()) choices[id] = value.get<bool>();
+    return choices;
+}
+
+void ConfigView::applyServiceChoices(service::ServiceManager& services) {
+    for (const auto& [id, enabled] : getServiceChoices())
+        services.setEnabled(id, enabled);
+}
+
 // ── Button state helpers ──────────────────────────────────────────────────────
 
 void ConfigView::updateModeButtons() {
@@ -432,6 +530,17 @@ void ConfigView::updateModeButtons() {
     if (m_darkButton)
         m_darkButton->setBackgroundColor(
             m_pendingScheme == SP_COLOR_SCHEME_DARK ? kSelectedColor : kDeselectedColor);
+}
+
+void ConfigView::updateServiceButtons() {
+    for (const ServiceToggle& toggle : m_serviceToggles)
+        applyToggleButton(toggle.button, toggle.pending,
+                          toggle.name + ": On", toggle.name + ": Off");
+}
+
+void ConfigView::updateMopidyAutoStartButton() {
+    applyToggleButton(m_mopidyAutoStartButton, m_pendingMopidyAutoStart,
+                      "Start Mopidy in WSL when needed: On", "Start Mopidy in WSL when needed: Off");
 }
 
 void ConfigView::updateGlossyButton() {
@@ -550,6 +659,20 @@ void ConfigView::loadSettings() {
         m_musicBrainzContactInput->setValue(getMusicBrainzContact());
     if (m_youTubeApiKeyInput)
         m_youTubeApiKeyInput->setValue(getYouTubeApiKey());
+    if (m_mopidyEndpointInput)
+        m_mopidyEndpointInput->setValue(getMopidyEndpoint());
+    if (m_mopidyDistroInput)
+        m_mopidyDistroInput->setValue(getMopidyWslDistro());
+    if (m_mopidyCommandInput)
+        m_mopidyCommandInput->setValue(getMopidyCommand());
+    m_pendingMopidyAutoStart = getMopidyAutoStart();
+    updateMopidyAutoStartButton();
+    // What the services are now, which is what the settings said when they
+    // were last applied.
+    if (auto* services = app::serviceManager())
+        for (ServiceToggle& toggle : m_serviceToggles)
+            toggle.pending = services->isEnabled(toggle.id);
+    updateServiceButtons();
 }
 
 void ConfigView::saveSettings() {
@@ -593,6 +716,21 @@ void ConfigView::saveSettings() {
         obj["musicBrainzContact"] = m_musicBrainzContactInput->getValue();
     if (m_youTubeApiKeyInput)
         obj["youTubeApiKey"] = m_youTubeApiKeyInput->getValue();
+    if (m_mopidyEndpointInput)
+        obj["mopidyEndpoint"] = m_mopidyEndpointInput->getValue();
+    if (m_mopidyDistroInput)
+        obj["mopidyWslDistro"] = m_mopidyDistroInput->getValue();
+    if (m_mopidyCommandInput)
+        obj["mopidyCommand"] = m_mopidyCommandInput->getValue();
+    obj["mopidyAutoStart"] = m_pendingMopidyAutoStart;
+    if (!m_serviceToggles.empty()) {
+        // Keeps the choices about services that aren't installed now (a plugin that is gone).
+        nlohmann::json services = obj.contains("services") && obj.at("services").is_object()
+            ? obj.at("services") : nlohmann::json::object();
+        for (const ServiceToggle& toggle : m_serviceToggles)
+            services[toggle.id] = toggle.pending;
+        obj["services"] = std::move(services);
+    }
 
     std::ofstream file(getSettingsPath());
     if (file.is_open()) {
@@ -601,6 +739,9 @@ void ConfigView::saveSettings() {
     }
 
     // Apply all settings instantly
+    if (auto* services = app::serviceManager())
+        for (const ServiceToggle& toggle : m_serviceToggles)
+            services->setEnabled(toggle.id, toggle.pending);
     if (m_musicBrainzContactInput)
         if (auto* services = app::serviceManager())
             for (auto* musicBrainz : services->getServices<app::musicbrainz::MusicBrainzService>())
@@ -711,6 +852,24 @@ void ConfigView::updateForceExternalLinksButton() {
 int ConfigView::onForceExternalLinksClicked(SPObject* /*sender*/, SPEventArgs* /*e*/) {
     m_pendingForceExternalLinks = !m_pendingForceExternalLinks;
     updateForceExternalLinksButton();
+    this->invalidate();
+    return 0;
+}
+
+int ConfigView::onServiceClicked(SPObject* sender, SPEventArgs* /*e*/) {
+    for (ServiceToggle& toggle : m_serviceToggles) {
+        if (static_cast<SPObject*>(toggle.button) != sender) continue;
+        toggle.pending = !toggle.pending;
+        break;
+    }
+    updateServiceButtons();
+    this->invalidate();
+    return 0;
+}
+
+int ConfigView::onMopidyAutoStartClicked(SPObject* /*sender*/, SPEventArgs* /*e*/) {
+    m_pendingMopidyAutoStart = !m_pendingMopidyAutoStart;
+    updateMopidyAutoStartButton();
     this->invalidate();
     return 0;
 }

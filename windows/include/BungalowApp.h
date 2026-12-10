@@ -15,6 +15,7 @@
 #include "service/ServiceManager.h"
 #include "plugin/PluginManager.h"
 #include "plugin/PythonHost.h"
+#include "WslMopidyHost.h"
 
 #include <memory>
 #include <string>
@@ -67,6 +68,9 @@ protected:
     // The active service, whose events are followed.
     space::service::MediaService* m_listened = nullptr;
     void registerYouTube();
+    // Mopidy runs in WSL, started when it is needed and doesn't answer.
+    void registerMopidy();
+    std::unique_ptr<space::win::WslMopidyHost> m_mopidyHost;
     void followService(space::service::MediaService* service);
 
     // The service changed by itself, e.g. through a video player's controls.

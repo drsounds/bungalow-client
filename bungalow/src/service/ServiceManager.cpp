@@ -21,6 +21,17 @@ void ServiceManager::unregisterAspect(const std::string& id) {
     BaseAspectManager<Service>::unregisterAspect(id);
 }
 
+bool ServiceManager::isEnabled(const std::string& id) const {
+    const auto chosen = m_enabled.find(id);
+    if (chosen != m_enabled.end()) return chosen->second;
+    const Service* service = get(id);
+    return service ? service->isEnabledByDefault() : true;
+}
+
+void ServiceManager::setEnabled(const std::string& id, bool enabled) {
+    m_enabled[id] = enabled;
+}
+
 void ServiceManager::login(const std::string& serviceId,
                            std::function<void(const SPSession&)> onSuccess,
                            std::function<void(const std::string&)> onError) {

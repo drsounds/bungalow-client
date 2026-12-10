@@ -50,9 +50,10 @@ HttpResponse failed(const char* step) {
 
 #ifdef _WIN32
 
-HttpResponse httpGet(const std::string& url, const std::string& userAgent,
-                     const std::string& accept, int timeoutSeconds,
-                     const std::vector<std::string>& headers) {
+static HttpResponse performRequest(const wchar_t* method, const std::string& url, const std::string* body,
+                            const std::string& contentType, const std::string& userAgent,
+                            const std::string& accept, int timeoutSeconds,
+                            const std::vector<std::string>& headers) {
     const std::wstring wurl = widen(url);
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
@@ -76,7 +77,7 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
     if (!connection.h) return failed("Connecting");
 
     const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
-    request.h = WinHttpOpenRequest(connection.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+    request.h = WinHttpOpenRequest(connection.h, method, path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                    WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
     if (!request.h) return failed("Creating the request");
 
@@ -86,7 +87,13 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
         const std::wstring extra = widen(line);
         WinHttpAddRequestHeaders(request.h, extra.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
     }
-    if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+    if (body && !contentType.empty()) {
+        const std::wstring type = widen("Content-Type: " + contentType);
+        WinHttpAddRequestHeaders(request.h, type.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+    }
+    const DWORD length = body ? static_cast<DWORD>(body->size()) : 0;
+    if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                            body ? const_cast<char*>(body->data()) : WINHTTP_NO_REQUEST_DATA, length, length, 0) ||
         !WinHttpReceiveResponse(request.h, nullptr))
         return failed("The request");
 
@@ -113,11 +120,24 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
     return response;
 }
 
-#else
 
 HttpResponse httpGet(const std::string& url, const std::string& userAgent,
                      const std::string& accept, int timeoutSeconds,
                      const std::vector<std::string>& headers) {
+    return performRequest(L"GET", url, nullptr, {}, userAgent, accept, timeoutSeconds, headers);
+}
+
+HttpResponse httpPost(const std::string& url, const std::string& body, const std::string& contentType,
+                      const std::string& userAgent, const std::string& accept, int timeoutSeconds,
+                      const std::vector<std::string>& headers) {
+    return performRequest(L"POST", url, &body, contentType, userAgent, accept, timeoutSeconds, headers);
+}
+
+#else
+
+static HttpResponse curlRequest(const std::string& url, const std::string* body, const std::string& contentType,
+                                const std::string& userAgent, const std::string& accept, int timeoutSeconds,
+                                const std::vector<std::string>& headers) {
     HttpResponse response;
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
         response.error = "Not an http(s) URL";
@@ -132,6 +152,10 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
     for (const auto& line : headers) {
         argv.push_back("-H");
         argv.push_back(line.c_str());
+    }
+    const std::string typeHeader = "Content-Type: " + contentType;
+    if (body) {
+        argv.insert(argv.end(), {"-X", "POST", "-H", typeHeader.c_str(), "--data-binary", body->c_str()});
     }
     argv.insert(argv.end(), {"-w", "\n%{http_code}", "--", url.c_str(), nullptr});
 
@@ -174,6 +198,18 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
     response.status = std::atoi(output.c_str() + newline + 1);
     response.body = output.substr(0, newline);
     return response;
+}
+
+HttpResponse httpGet(const std::string& url, const std::string& userAgent,
+                     const std::string& accept, int timeoutSeconds,
+                     const std::vector<std::string>& headers) {
+    return curlRequest(url, nullptr, {}, userAgent, accept, timeoutSeconds, headers);
+}
+
+HttpResponse httpPost(const std::string& url, const std::string& body, const std::string& contentType,
+                      const std::string& userAgent, const std::string& accept, int timeoutSeconds,
+                      const std::vector<std::string>& headers) {
+    return curlRequest(url, &body, contentType, userAgent, accept, timeoutSeconds, headers);
 }
 
 #endif

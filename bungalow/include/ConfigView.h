@@ -10,6 +10,7 @@
 #include "SPElement.h"
 #include "SPVBoxElement.h"
 #include "SPFrutigerAeroSkin.h"
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +18,7 @@
 using namespace std;
 
 namespace space {
+namespace service { class ServiceManager; }
 namespace views {
 
 class ConfigView : public SPViewElement {
@@ -44,6 +46,22 @@ public:
     /// The "youTubeApiKey" setting: a YouTube Data API key to search with,
     /// "" (the default) to read YouTube's public results page instead.
     static string getYouTubeApiKey();
+    /// The "mopidyEndpoint" setting: the JSON-RPC URL of the Mopidy server,
+    /// "" (the default) for the one a Mopidy in WSL listens on.
+    static string getMopidyEndpoint();
+    /// The "mopidyWslDistro" setting: the WSL distribution Mopidy runs in,
+    /// "" (the default) for WSL's default one.
+    static string getMopidyWslDistro();
+    /// The "mopidyCommand" setting: what starts Mopidy in WSL, "mopidy" by default.
+    static string getMopidyCommand();
+    /// The "mopidyAutoStart" setting: whether Mopidy is started in WSL when
+    /// it is needed and doesn't answer. On by default.
+    static bool getMopidyAutoStart();
+    /// The "services" setting: whether the user turned each Service, by id,
+    /// on or off. A Service it doesn't name keeps its default.
+    static map<string, bool> getServiceChoices();
+    /// Turns the Services on or off as the "services" setting says.
+    static void applyServiceChoices(service::ServiceManager& services);
     void loadSettings();
     void saveSettings();
 
@@ -56,6 +74,8 @@ public:
     int onDeveloperModeClicked(SPObject* sender, SPEventArgs* e);
     int onFullWidthAddressBarClicked(SPObject* sender, SPEventArgs* e);
     int onForceExternalLinksClicked(SPObject* sender, SPEventArgs* e);
+    int onServiceClicked(SPObject* sender, SPEventArgs* e);
+    int onMopidyAutoStartClicked(SPObject* sender, SPEventArgs* e);
 
     // Aero header-style callbacks
     int onAeroHeaderSolidClicked(SPObject* sender, SPEventArgs* e);
@@ -75,6 +95,10 @@ private:
     SPInputElement*  m_federatedHandleInput   = nullptr;
     SPInputElement*  m_musicBrainzContactInput = nullptr;
     SPInputElement*  m_youTubeApiKeyInput      = nullptr;
+    SPInputElement*  m_mopidyEndpointInput     = nullptr;
+    SPInputElement*  m_mopidyDistroInput       = nullptr;
+    SPInputElement*  m_mopidyCommandInput      = nullptr;
+    SPButtonElement* m_mopidyAutoStartButton   = nullptr;
     SPButtonElement* m_browseDownloadsBtn     = nullptr;
     SPButtonElement* m_browseMusicBtn         = nullptr;
     SPButtonElement* m_developerModeButton    = nullptr;
@@ -99,6 +123,16 @@ private:
     // Aero section visibility container (hidden unless frutiger-aero skin selected)
     SPVBoxElement* m_aeroSection = nullptr;
 
+    // One toggle per installed Service, and whether it is to be on.
+    struct ServiceToggle {
+        string id;
+        string name;
+        SPButtonElement* button = nullptr;
+        bool pending = true;
+    };
+    vector<ServiceToggle> m_serviceToggles;
+    bool m_pendingMopidyAutoStart = true;
+
     short  m_pendingScheme             = SP_COLOR_SCHEME_LIGHT;
     bool   m_pendingGlossy             = false;
     bool   m_pendingDeveloperMode      = false;
@@ -119,6 +153,8 @@ private:
     void updateDeveloperModeButton();
     void updateFullWidthAddressBarButton();
     void updateForceExternalLinksButton();
+    void updateServiceButtons();
+    void updateMopidyAutoStartButton();
     void updateAeroHeaderStyleButtons();
     void updateAeroSectionVisibility();
     void syncSliderContext();
