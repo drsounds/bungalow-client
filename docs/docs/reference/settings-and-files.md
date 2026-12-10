@@ -17,6 +17,7 @@ Bungalow keeps its data in the user data directory,
 | `cache/uris/` | the URI store's JSON cache, one file per URI |
 | `favicons/` | cached favicons for bookmarked sites and apps |
 | `playlists/git/` | bare clones of the git repositories of playlists the user has opened |
+| `playlists/radicle/` | the same for Radicle repositories |
 | `playlists/secrets/` | encrypted credentials for git hosts (HTTPS sign-ins, the GitHub token) |
 | `cef/` | the CEF profile and cache (WTL with CEF) |
 
@@ -49,7 +50,8 @@ startup:
 | `aeroHeaderStyle` | number | `2` (glossy) | Frutiger Aero header style, `0`–`4` |
 | `fullWidthAddressBar` | bool | `true` | show the address field in the header |
 | `developerMode` | bool | `false` | DevTools button for apps and sites |
-| `playlistHost` | string | `""` | where new playlists are made: empty for this computer, or a git base such as `git@github.com:alice`, `https://git.example.org/alice` or a folder ([Playlists](../architecture/playlists.md)) |
+| `playlistHost` | string | `""` | where new playlists are made: empty for this computer, a git base such as `git@github.com:alice`, `https://git.example.org/alice` or a folder, or `rad` to publish them on Radicle ([Playlists](../architecture/playlists.md)) |
+| `radicleCommand` | string | `""` | how Radicle's `rad` and `git` are run: empty for WSL's default distribution on Windows and the PATH elsewhere, `native`, or `wsl -d <distribution>` |
 
 Despite the `aero` prefix, the hue, saturation and lightness apply to every
 skin.

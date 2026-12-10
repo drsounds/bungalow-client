@@ -33,6 +33,22 @@ std::optional<GitRemote> GitRemote::parse(const std::string& url) {
     GitRemote remote;
     remote.url = url;
 
+    // Radicle: rad://<RID>[/<NID>], or the RID as rad prints it, rad:<RID>.
+    // Both are base58, so their case is kept.
+    if (url.rfind("rad:", 0) == 0) {
+        std::string rest = url.substr(url.rfind("rad://", 0) == 0 ? 6 : 4);
+        while (!rest.empty() && rest.back() == '/') rest.pop_back();
+        const size_t slash = rest.find('/');
+        remote.scheme = "rad";
+        remote.host = rest.substr(0, slash);
+        remote.path = slash == std::string::npos ? std::string() : rest.substr(slash + 1);
+        if (remote.host.size() < 2 || remote.host[0] != 'z' || remote.path.find('/') != std::string::npos ||
+            remote.host.find_first_of(":@ \t") != std::string::npos)
+            return std::nullopt;
+        remote.url = "rad://" + remote.host + (remote.path.empty() ? "" : "/" + remote.path);
+        return remote;
+    }
+
     const size_t schemeEnd = url.find("://");
     if (schemeEnd != std::string::npos) {
         remote.scheme = lower(url.substr(0, schemeEnd));

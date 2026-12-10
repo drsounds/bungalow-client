@@ -7,6 +7,7 @@
 #include "playlist/git/GitHubPlaylistService.h"
 #include "playlist/git/GitPlaylistService.h"
 #include "playlist/git/GitPlaylistUri.h"
+#include "playlist/git/RadiclePlaylistService.h"
 #include "service/PlaylistService.h"
 #include "service/ServiceManager.h"
 #include "service/SessionCipher.h"
@@ -19,6 +20,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <vector>
 
 namespace space {
 namespace app {
@@ -63,6 +65,29 @@ std::string trim(const std::string& s) {
     return s.substr(begin, s.find_last_not_of(" \t\r\n") - begin + 1);
 }
 
+/// Whether the playlist host setting asks for Radicle.
+bool isRadicleHost(const std::string& host) {
+    return host == "rad" || host == "rad:" || host == "rad://" || host == "radicle";
+}
+
+#ifdef BUNGALOW_GIT
+// How to run Radicle's tools, as the "radicleCommand" setting says at the time.
+playlist::RadiclePlaylistService::Tools chosenRadicleTools() {
+    const std::string command = views::ConfigView::getRadicleCommand();
+    if (command == "native") return playlist::RadiclePlaylistService::localTools();
+    if (command.rfind("wsl", 0) == 0) {
+        std::string distro;
+        if (const size_t flag = command.find("-d "); flag != std::string::npos) distro = trim(command.substr(flag + 3));
+        return playlist::RadiclePlaylistService::wslTools(distro);
+    }
+#ifdef _WIN32
+    return playlist::RadiclePlaylistService::wslTools(""); // Radicle runs under WSL on Windows
+#else
+    return playlist::RadiclePlaylistService::localTools();
+#endif
+}
+#endif
+
 } // namespace
 
 void registerPlaylistServices(service::ServiceManager& services, Database& db, service::Executor background,
@@ -97,6 +122,14 @@ void registerPlaylistServices(service::ServiceManager& services, Database& db, s
     // Any repository; GitHub's outranks it for github.com.
     services.registerService(std::make_unique<playlist::GitPlaylistService>(config));
     services.registerService(std::make_unique<playlist::GitHubPlaylistService>(config));
+
+    // Radicle's repositories, rad://…, with clones of their own.
+    playlist::RadiclePlaylistService::Tools radicle;
+    radicle.run = [](const std::vector<std::string>& argv) { return chosenRadicleTools().run(argv); };
+    radicle.path = [](const fs::path& path) { return chosenRadicleTools().path(path); };
+    playlist::GitPlaylistService::Config radicleConfig = config;
+    radicleConfig.cacheDir = playlistDataDir() / "radicle";
+    services.registerService(std::make_unique<playlist::RadiclePlaylistService>(radicleConfig, radicle));
 #else
     (void)background;
     (void)ui;
@@ -121,8 +154,10 @@ service::PlaylistService* hostForNewPlaylists(std::string* error) {
         if (!found && error) *error = "Your local playlists are turned off in Settings.";
         return found;
     }
-    found = playlist::playlistServiceFor(
-        *services, playlist::GitPlaylistUri::make(playlist::joinGitBase(host, "playlist")));
+    // Radicle needs no host: the user's node publishes the repository.
+    const std::string probe = isRadicleHost(host) ? std::string("rad://zNewPlaylist")
+                                                  : playlist::joinGitBase(host, "playlist");
+    found = playlist::playlistServiceFor(*services, playlist::GitPlaylistUri::make(probe));
     if (!found || !(found->getFeatures() & service::PlaylistService::CreatesPlaylists)) {
         if (error) *error = "No playlist service can make playlists at " + host + ".";
         return nullptr;
@@ -137,11 +172,12 @@ std::string playlistUriFor(const std::string& text) {
     const auto remote = playlist::GitRemote::parse(entered);
     if (!remote) return {};
     // A name typed for a new playlist must not pass for a folder.
-    const bool looksLikeRepository = entered.find("://") != std::string::npos || remote->scpLike ||
+    const bool looksLikeRepository = entered.find("://") != std::string::npos || remote->scpLike || remote->isRadicle() ||
                                      (entered.size() > 4 && entered.compare(entered.size() - 4, 4, ".git") == 0);
     std::error_code ec;
     if (!looksLikeRepository && !(remote->isLocal() && fs::is_directory(fs::u8path(entered), ec))) return {};
-    const std::string uri = playlist::GitPlaylistUri::make(entered);
+    // rad:<RID> as Radicle prints it becomes the git URL rad://<RID>.
+    const std::string uri = playlist::GitPlaylistUri::make(remote->isRadicle() ? remote->url : entered);
     return serviceFor(uri) ? uri : std::string();
 }
 

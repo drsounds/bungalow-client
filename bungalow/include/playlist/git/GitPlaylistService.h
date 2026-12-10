@@ -129,7 +129,7 @@ protected:
     };
 
     /// How well this service suits the repository: 0 not at all, 1 for any
-    /// repository (this one), more for a service for that host.
+    /// repository libgit2 can reach (this one), more for a service for that host.
     virtual int matchRemote(const GitRemote& remote) const;
     /// Whether the repository is the user's to write to: under their base,
     /// or created or forked here.
@@ -143,7 +143,8 @@ protected:
     virtual void createRemoteRepository(const GitRemote& remote, const std::string& description);
     /// The URL of a new repository of the user's to fork `source` into, made
     /// on the host when that is how the host forks. This one names one next
-    /// to the base and leaves making it to createRemoteRepository().
+    /// to the base (and throws without one) and leaves making it to
+    /// createRemoteRepository().
     virtual std::string forkRemoteRepository(const GitRemote& source);
     /// Whether the host takes merge (pull) requests through openMergeRequest().
     virtual bool supportsMergeRequests() const { return false; }
@@ -152,6 +153,31 @@ protected:
     virtual std::string openMergeRequest(const GitRemote& fork, const GitRemote& upstream, const std::string& branch,
                                          const std::string& upstreamBranch, const std::string& title,
                                          const std::string& body);
+
+    /// Fetches the repository's branches into the clone as refs/remotes/origin/*.
+    /// A branch the repository doesn't have yet is simply missing; throws
+    /// when the repository can't be reached. Called without the clone lock.
+    virtual void fetch(const std::filesystem::path& clone, const GitRemote& remote) const;
+    /// Sends `branch` of the clone to the repository. Throws when it is
+    /// refused, e.g. because someone else's commits got there first.
+    virtual void push(const std::filesystem::path& clone, const GitRemote& remote, const std::string& branch) const;
+
+    /// Makes the clone of `remote` when there is none, with whether it is the
+    /// user's and the branch the playlist is on ("" to settle it on fetch).
+    void prepareClone(const GitRemote& remote, bool own, const std::string& branch);
+    /// Records whether the playlist in the clone of `remote` is the user's to change.
+    void setOwn(const GitRemote& remote, bool own) const;
+    /// Makes a repository with a working copy at `dir` whose one commit, on
+    /// main, holds `playlist`: what tools that publish a repository start from.
+    static void writeStarterRepository(const std::filesystem::path& dir, const Playlist& playlist,
+                                       const std::string& message);
+    /// Removes a folder, including the read-only files git keeps objects in.
+    static void removeFolder(const std::filesystem::path& dir);
+
+    /// The repository of `uri` when this service handles it.
+    std::optional<GitRemote> remoteOf(const std::string& uri) const;
+    /// Whether the user may change the playlist: ownsRemote(), or recorded so in its clone.
+    bool isOwn(const GitRemote& remote) const;
 
     const Config& config() const { return m_config; }
     std::string base() const { return m_config.base ? m_config.base() : std::string(); }
@@ -163,10 +189,6 @@ private:
     struct CredentialContext;
     friend struct CredentialContext;
 
-    std::optional<GitRemote> remoteOf(const std::string& uri) const;
-    bool isOwn(const GitRemote& remote) const;
-    void fetch(const std::filesystem::path& clone, const GitRemote& remote) const;
-    void push(const std::filesystem::path& clone, const GitRemote& remote, const std::string& branch) const;
     void loadCredentials();
     void saveCredentials() const;
 

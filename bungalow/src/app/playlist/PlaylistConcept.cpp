@@ -14,6 +14,8 @@
 #include "Database.h"
 #include "PlatformUi.h"
 
+#include <memory>
+
 namespace space {
 namespace app {
 namespace {
@@ -45,18 +47,29 @@ void createOrSubscribe(const std::string& entered) {
         showError(error);
         return;
     }
-    std::string uri;
-    try {
-        uri = host->createPlaylist(entered);
-    } catch (const std::exception& e) {
-        showError(std::string("The playlist could not be created: ") + e.what());
+    auto added = [entered](const std::string& uri) {
+        if (Database* db = database()) RootlistManager::add(*db, uri, entered, 0);
+        // A new git playlist is sent to its repository right away.
+        playlists::syncLater(uri, [entered](bool, const std::string& error) {
+            if (!error.empty()) showError("\"" + entered + "\" is kept here until it can be sent: " + error);
+        });
+    };
+    if (host->isVersioned()) {
+        // A versioned host may publish the repository as it makes it (Radicle
+        // does), so it is made on the playlist thread.
+        auto uri = std::make_shared<std::string>();
+        playlists::inBackground([host, entered, uri] { *uri = host->createPlaylist(entered); },
+                                [added, uri](const std::string& error) {
+            if (!error.empty()) showError("The playlist could not be created: " + error);
+            else added(*uri);
+        });
         return;
     }
-    RootlistManager::add(*db, uri, entered, 0);
-    // A new git playlist is sent to its repository right away.
-    playlists::syncLater(uri, [entered](bool, const std::string& error) {
-        if (!error.empty()) showError("\"" + entered + "\" is kept here until it can be sent: " + error);
-    });
+    try {
+        added(host->createPlaylist(entered));
+    } catch (const std::exception& e) {
+        showError(std::string("The playlist could not be created: ") + e.what());
+    }
 }
 
 void renamePlaylist(const std::string& uri, const std::string& name) {

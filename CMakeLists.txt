@@ -488,6 +488,27 @@ if(BUILD_TESTING)
                 target_link_libraries(bungalow-git-playlist-test PRIVATE crypt32 winhttp)
             endif()
             add_test(NAME bungalow-git-playlist-test COMMAND bungalow-git-playlist-test)
+
+            # RadiclePlaylistService against a stand-in Radicle network (real git).
+            add_executable(bungalow-radicle-playlist-test
+                bungalow/tests/RadiclePlaylistTest.cpp
+                bungalow/src/models/SPSession.cpp
+                bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/Upsl.cpp
+                bungalow/src/playlist/Xspf.cpp
+                bungalow/src/playlist/git/GitPlaylistService.cpp
+                bungalow/src/playlist/git/GitPlaylistUri.cpp
+                bungalow/src/playlist/git/RadiclePlaylistService.cpp
+                bungalow/src/service/PlaylistService.cpp
+                bungalow/src/service/Process.cpp
+                bungalow/src/service/SessionCipher.cpp)
+            target_include_directories(bungalow-radicle-playlist-test PRIVATE bungalow/include)
+            target_link_libraries(bungalow-radicle-playlist-test PRIVATE
+                bungalow-git nlohmann_json::nlohmann_json EXPAT::EXPAT)
+            if(WIN32)
+                target_link_libraries(bungalow-radicle-playlist-test PRIVATE crypt32)
+            endif()
+            add_test(NAME bungalow-radicle-playlist-test COMMAND bungalow-radicle-playlist-test)
         endif()
 
         file(GLOB BUNGALOW_MODEL_SOURCES CONFIGURE_DEPENDS "bungalow/src/models/*.cpp")

@@ -283,7 +283,8 @@ struct ICatalogueService : IUnknown {
 /// Threading: MatchUri, GetFeatures, GetPlaylists, GetPlaylist,
 /// GetPermissions and the editing calls are made on the UI thread and must
 /// not wait on the network. Sync, Fork and RequestMerge are made on a
-/// background thread and may. Revision calls can come on either.
+/// background thread and may, as is CreatePlaylist for a versioned service.
+/// Revision calls can come on either.
 enum PlaylistFeature : uint32_t {
     kPlaylistCreates       = 1u << 0,
     kPlaylistVersioned     = 1u << 1,

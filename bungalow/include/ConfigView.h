@@ -39,8 +39,13 @@ public:
     static string getFederatedHandle();
     /// The "playlistHost" setting: where new playlists are kept. "" (the
     /// default) for this computer; otherwise the base URL that a git
-    /// repository is made under for each, e.g. git@github.com:alice.
+    /// repository is made under for each, e.g. git@github.com:alice; or
+    /// "rad" to publish each on Radicle.
     static string getPlaylistHost();
+    /// The "radicleCommand" setting: how Radicle's tools are run. "" (the
+    /// default) for WSL's default distribution on Windows and the PATH
+    /// elsewhere; "native" for the PATH; "wsl" or "wsl -d <distribution>".
+    static string getRadicleCommand();
     /// The "forceExternalLinks" setting: web links open in the system
     /// browser even when they could be shown in a site view.
     static bool getForceExternalLinks();
@@ -98,6 +103,7 @@ private:
     SPInputElement*  m_musicFolderInput       = nullptr;
     SPInputElement*  m_federatedHandleInput   = nullptr;
     SPInputElement*  m_playlistHostInput      = nullptr;
+    SPInputElement*  m_radicleCommandInput    = nullptr;
     SPInputElement*  m_musicBrainzContactInput = nullptr;
     SPInputElement*  m_youTubeApiKeyInput      = nullptr;
     SPInputElement*  m_mopidyEndpointInput     = nullptr;

@@ -35,7 +35,9 @@ namespace service {
 /// Threading: reads, permissions and changes work on what the service holds
 /// locally and are called on the UI thread, so they must not wait on the
 /// network. sync(), forkPlaylist() and requestMerge() may, and are called on
-/// a background thread. A service that is called on both guards its state.
+/// a background thread, as is createPlaylist() of a versioned service (which
+/// may publish the repository as it makes it). A service that is called on
+/// both guards its state.
 ///
 /// Failures throw std::runtime_error with a message for the user. The
 /// defaults of the optional features throw "not supported".

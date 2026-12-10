@@ -16,19 +16,24 @@ namespace playlist {
 /// A local path is a repository on this computer or a shared folder; it
 /// works like any host, so a folder on a network drive can hold playlists.
 struct GitRemote {
-    std::string url;      ///< as given
-    std::string scheme;   ///< "https", "http", "ssh", "git" or "file"
+    std::string url;      ///< as given (rad:<RID> becomes rad://<RID>)
+    std::string scheme;   ///< "https", "http", "ssh", "git", "file" or "rad"
     std::string user;     ///< "git" in git@github.com:..., else usually ""
-    std::string host;     ///< lowercase, without the port; "" for "file"
+    std::string host;     ///< lowercase, without the port; "" for "file";
+                          ///< for "rad", the repository id (RID) without "rad:", as it is
     std::string port;     ///< "" for the default
     std::string path;     ///< after the host, without a leading '/': "owner/name.git";
-                          ///< for "file", the whole local path
+                          ///< for "file", the whole local path; for "rad", the peer (NID)
+                          ///< whose copy it is, "" for the repository's canonical one
     bool scpLike = false;
 
     static std::optional<GitRemote> parse(const std::string& url);
 
     bool isLocal() const { return scheme == "file"; }
     bool isSsh() const { return scheme == "ssh"; }
+    /// A Radicle repository: rad://<RID>[/<NID>], reached through Radicle's
+    /// git remote helper rather than libgit2.
+    bool isRadicle() const { return scheme == "rad"; }
     /// The first segment of the path: the user or organisation on a hosting service.
     std::string owner() const;
     /// The last segment of the path without ".git": the repository's name.

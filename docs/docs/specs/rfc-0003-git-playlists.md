@@ -37,7 +37,10 @@ musik:playlist:git:<base62(repository-url)>
 
 - `repository-url` is the URL a git client clones the repository from:
   `https://…`, `http://…`, `ssh://…`, `git://…`, `file://…`, the scp-like
-  form `user@host:path`, or a local path.
+  form `user@host:path`, a local path, or a URL a git remote helper takes,
+  such as Radicle's `rad://<RID>[/<NID>]` (§5.1).
+- Writers **SHOULD** write a Radicle repository id as `rad://<RID>`, not as
+  `rad:<RID>`, which readers **MAY** also accept.
 - It is encoded with the Base62 alphabet and byte encoding of RFC-0001 §4.1,
   so the URI holds no characters that clash with URI delimiters.
 - Readers **SHOULD** accept the prefixes `bungalow:playlist:git:`,
@@ -123,6 +126,23 @@ difference between its playlist and its first parent's.
 Authentication is git's own: SSH keys, or HTTPS credentials or tokens. A
 public repository needs none to be read.
 
+### 5.1 Radicle
+
+On [Radicle](https://radicle.xyz), a peer-to-peer network for git, there is
+no host. A repository is named by its id, `rad:z…`, and reached through
+Radicle's git remote helper as `rad://<RID>`. The terms of this section map
+onto Radicle as follows:
+
+| | Radicle |
+|---|---|
+| owning | being a delegate of the repository; its creator is one (`rad init`) |
+| the playlist | the canonical default branch, `rad://<RID>`, which the delegates agree on |
+| a fork | the user's namespace in the same repository, `rad://<RID>/<NID>` |
+| proposing changes | a Radicle patch from the fork's branch |
+
+Every peer's namespace is a playlist URI of its own, so a client can open
+anyone's copy. Commits are signed by Radicle with the peer's key.
+
 ## 6. Merging (informative)
 
 When a playlist has changed both locally and in the repository, Bungalow
@@ -160,5 +180,6 @@ are ordinary git commits.
 | XSPF profile | ✅ `playlist::xspf` |
 | Hosting, subscribing, sync, merge, history | ✅ `playlist::GitPlaylistService` (libgit2: HTTPS, SSH, folders) |
 | Forks and pull requests | ✅ GitHub (`GitHubPlaylistService`). Other hosts: forks; merge requests are left to the owner |
+| Radicle (§5.1) | ✅ `playlist::RadiclePlaylistService`, through Radicle's `rad` and `git` tools |
 
 See [Playlists](../architecture/playlists.md).

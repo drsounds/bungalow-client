@@ -500,7 +500,10 @@ bool GitPlaylistService::credentialsFor(const GitRemote& remote, Credentials& ou
 
 // ── Hosting ─────────────────────────────────────────────────────────────────
 
-int GitPlaylistService::matchRemote(const GitRemote&) const { return 1; }
+int GitPlaylistService::matchRemote(const GitRemote& remote) const {
+    // Radicle's repositories are reached through its own tools (RadiclePlaylistService).
+    return remote.isRadicle() ? 0 : 1;
+}
 
 int GitPlaylistService::matchUri(const std::string& uri) const {
     const auto remote = GitPlaylistUri::remote(uri);
@@ -556,7 +559,7 @@ std::vector<service::PlaylistService::Playlist> GitPlaylistService::getPlaylists
         const std::string url = originUrl(repo.get());
         const auto tip = localTip(repo.get(), branchOf(repo.get()));
         const auto remote = GitRemote::parse(url);
-        if (url.empty() || !tip || !remote) continue;
+        if (url.empty() || !tip || !remote || matchRemote(*remote) <= 0) continue;
         try {
             Playlist playlist = readPlaylist(repo.get(), *tip, remote->name());
             playlist.uri = GitPlaylistUri::make(url);
@@ -615,6 +618,43 @@ std::string GitPlaylistService::createPlaylist(const std::string& name) {
     playlist.owner = m_config.owner ? m_config.owner() : std::string();
     commitPlaylist(repo.get(), "main", playlist, {}, "Create playlist \"" + name + "\"");
     return GitPlaylistUri::make(url);
+}
+
+void GitPlaylistService::prepareClone(const GitRemote& remote, bool own, const std::string& branch) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const fs::path path = clonePath(remote);
+    RepoPtr repo = openClone(path);
+    if (!repo) repo = initClone(path, remote.url);
+    if (own) setConfig(repo.get(), "bungalow.own", true);
+    if (!branch.empty()) {
+        setConfig(repo.get(), "bungalow.branch", branch);
+        git_repository_set_head(repo.get(), ("refs/heads/" + branch).c_str());
+    }
+}
+
+void GitPlaylistService::setOwn(const GitRemote& remote, bool own) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    RepoPtr repo = openClone(clonePath(remote));
+    if (repo && configBool(repo.get(), "bungalow.own") != own) setConfig(repo.get(), "bungalow.own", own);
+}
+
+void GitPlaylistService::writeStarterRepository(const fs::path& dir, const Playlist& playlist,
+                                                const std::string& message) {
+    git_repository_init_options options = GIT_REPOSITORY_INIT_OPTIONS_INIT;
+    options.flags = GIT_REPOSITORY_INIT_MKPATH;
+    options.initial_head = "main";
+    git_repository* repo = nullptr;
+    check(git_repository_init_ext(&repo, dir.u8string().c_str(), &options), "Making the playlist's repository");
+    RepoPtr owned(repo);
+    commitPlaylist(repo, "main", playlist, {}, message);
+    // The working copy too, so the tools see a clean checkout.
+    git_checkout_options checkout = GIT_CHECKOUT_OPTIONS_INIT;
+    checkout.checkout_strategy = GIT_CHECKOUT_FORCE;
+    check(git_checkout_head(repo, &checkout), "Making the playlist's repository");
+}
+
+void GitPlaylistService::removeFolder(const fs::path& dir) {
+    removeTree(dir);
 }
 
 void GitPlaylistService::deletePlaylist(const std::string& uri) {
@@ -874,6 +914,7 @@ void GitPlaylistService::createRemoteRepository(const GitRemote& remote, const s
 
 std::string GitPlaylistService::forkRemoteRepository(const GitRemote& source) {
     const std::string userBase = base();
+    if (userBase.empty()) throw std::runtime_error("Choose where your playlists are hosted in Settings first.");
     std::string url = joinGitBase(userBase, gitRepositoryName(source.name()));
     const auto remote = GitRemote::parse(url);
     if (remote && remote->key() == source.key())
@@ -891,7 +932,6 @@ std::string GitPlaylistService::openMergeRequest(const GitRemote& fork, const Gi
 std::string GitPlaylistService::forkPlaylist(const std::string& uri) {
     const auto source = remoteOf(uri);
     if (!source) throw std::runtime_error("Not a git playlist: " + uri);
-    if (base().empty()) throw std::runtime_error("Choose where your playlists are hosted in Settings first.");
     if (!getPlaylist(uri)) sync(uri); // not fetched yet
 
     const std::string url = forkRemoteRepository(*source);

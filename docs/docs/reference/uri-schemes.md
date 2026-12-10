@@ -127,6 +127,7 @@ the repository's URL, base62 encoded, after the prefix.
 ```
 musik:playlist:git:<base62 of https://github.com/alice/road-trip.git>
 musik:playlist:git:<base62 of git@github.com:alice/road-trip.git>
+musik:playlist:git:<base62 of rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5>     on Radicle
 ```
 
 The C++ client opens, subscribes to, forks and syncs them through

@@ -291,7 +291,8 @@ event-sourced one: a playlist is its list of revisions, replayed.
   All catalogues are asked from one thread, so a slow one delays the others.
 - `IPlaylistService` reads, permissions and edits run on the UI thread, so
   keep them quick. `Sync`, `Fork` and `RequestMerge` run on the playlist
-  thread and may block on the network.
+  thread and may block on the network, as does `CreatePlaylist` for a
+  versioned service.
 - A plugin may call `ILoginCallback` and `IPlaybackListener` from any thread.
   The host moves them to the UI thread, and drops playback events that arrive
   after the service was removed.

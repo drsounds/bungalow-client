@@ -20,6 +20,7 @@ and revisions, and a service may be event sourced like git.
 | `playlist::LocalPlaylistService` | the user's playlists in the library database, and federated links shared with them | `musik:federated:…` ([RFC-0001](../specs/rfc-0001-universal-playlist-sharing.md)) |
 | `playlist::GitPlaylistService` | playlists in git repositories on any host, or in a folder | `musik:playlist:git:<base62 URL>` ([RFC-0003](../specs/rfc-0003-git-playlists.md)) |
 | `playlist::GitHubPlaylistService` | the same, for github.com, with forks and pull requests through GitHub's API | the same |
+| `playlist::RadiclePlaylistService` | playlists on [Radicle](https://radicle.xyz), the peer-to-peer network for git repositories | the same, for `rad://<RID>` URLs |
 | a plugin's | anything: C++ through `IPlaylistService`, Python by overriding the playlist methods of `bungalow.Service` | its own |
 
 ## The `PlaylistService` capability
@@ -58,8 +59,9 @@ asks for what is missing. By default it signs in through the service's
 Reads, permissions and edits are called on the UI thread. They work on what
 the service holds locally and must not wait on the network. `sync`,
 `forkPlaylist` and `requestMerge` may wait on the network, and are called on
-the playlist worker thread (`AppContext::playlistExecutor()`). A service
-called from both threads guards its own state.
+the playlist worker thread (`AppContext::playlistExecutor()`). So is
+`createPlaylist` for a versioned service, which may publish the repository
+as it makes it. A service called from both threads guards its own state.
 
 ## Changes and revisions
 
@@ -164,22 +166,61 @@ supports that.
 Each git host can have a subclass that provides its own features through
 protected hooks:
 
-| Hook | Generic git | `GitHubPlaylistService` |
-|------|-------------|-------------------------|
-| `matchRemote` | 1 for any repository | 10 for github.com |
-| `ownsRemote` | under the playlist host | that, or owned by the signed-in GitHub user |
-| `credentialsFor` | the HTTPS sign-in for the host | the GitHub token |
-| `createRemoteRepository` | `git init --bare` for a folder; otherwise left to the push | `POST /user/repos` (or the organisation's) |
-| `forkRemoteRepository` | a repository named after the source, next to the playlist host | `POST /repos/{owner}/{repo}/forks` |
-| `openMergeRequest` | an error that names the fork to pull from | `POST /repos/{owner}/{repo}/pulls`, returning the pull request's URL |
+| Hook | Generic git | `GitHubPlaylistService` | `RadiclePlaylistService` |
+|------|-------------|-------------------------|--------------------------|
+| `matchRemote` | 1 for any repository libgit2 reaches (not `rad://`) | 10 for github.com | 10 for `rad://` |
+| `ownsRemote` | under the playlist host | that, or owned by the signed-in GitHub user | the user's own namespace; delegates are learnt on fetch |
+| `credentialsFor` | the HTTPS sign-in for the host | the GitHub token | n/a: Radicle signs with the user's key |
+| `fetch`, `push` | libgit2 | libgit2 | Radicle's `git` remote helper and `rad sync` |
+| `createRemoteRepository` | `git init --bare` for a folder; otherwise left to the push | `POST /user/repos` (or the organisation's) | n/a: `createPlaylist` publishes with `rad init` |
+| `forkRemoteRepository` | a repository named after the source, next to the playlist host | `POST /repos/{owner}/{repo}/forks` | the user's namespace, `rad://<RID>/<NID>` |
+| `openMergeRequest` | an error that names the fork to pull from | `POST /repos/{owner}/{repo}/pulls`, returning the pull request's URL | a Radicle patch (`git push … refs/patches`) |
 
 Supporting GitLab or Gitea means writing one more subclass and registering it
 in `app::registerPlaylistServices`.
 
+### Radicle
+
+`RadiclePlaylistService` (`bungalow.radicle.playlists`) hosts playlists on
+[Radicle](https://radicle.xyz), where there is no host at all: repositories
+are kept by the user's node and by the peers that seed them, and every change
+is signed with the user's key. A Radicle repository is named by its
+repository id (RID, `rad:z…`) and is reached as the git remote `rad://<RID>`,
+so a Radicle playlist is an ordinary git playlist (RFC-0003) whose URL is
+`rad://<RID>`.
+
+- **Publishing**: with the **Playlist host** set to `rad`, a new playlist is
+  published with `rad init`, with the user as the repository's delegate.
+  Pasting a RID (`rad:z…`) or a `rad://` URL into **New playlist**
+  subscribes to that playlist.
+- **Namespaces**: each peer keeping a copy has a namespace in the repository,
+  `rad://<RID>/<NID>`. `rad://<RID>` is the canonical playlist, the one the
+  delegates agree on. The user may change it when they are a delegate, which
+  the service asks `rad inspect --delegates` on every fetch. Otherwise they
+  can **fork** it, which makes their own namespace; any peer's namespace can
+  be opened too.
+- **Proposing changes** opens a Radicle patch from the user's namespace and
+  returns its address on `app.radicle.xyz`.
+- **Transport**: libgit2 can't use git remote helpers, so commits move with
+  Radicle's own tools (`service::runProcess`): `rad sync` exchanges the
+  repository between the node and the network, and `git` with Radicle's
+  remote helper moves commits between the service's clone
+  (`<user data>/playlists/radicle/`) and the node's storage. Reading, editing,
+  history and merging are the git service's, on the clone. Being offline is
+  normal on a peer-to-peer network, so a sync that reaches no peers still
+  uses what the node has.
+- **Setup**: Radicle installed, with an identity (`rad auth`) whose key is
+  usable without a prompt (ssh-agent, or `RAD_PASSPHRASE`), and preferably a
+  running node (`rad node start`). On Windows, Radicle runs under WSL, and
+  the **Radicle** setting (`radicleCommand`) says how to run its tools: empty
+  for WSL's default distribution on Windows and the PATH elsewhere, `native`,
+  or `wsl -d <distribution>`. Under WSL, the service's paths are passed as
+  `/mnt/<drive>/…`.
+
 ## In the client
 
 `app::registerPlaylistServices` registers the local service, then (in a build
-with `BUNGALOW_ENABLE_GIT`, on by default) the git and GitHub services, before
+with `BUNGALOW_ENABLE_GIT`, on by default) the git, GitHub and Radicle services, before
 plugins load. `app/playlist/PlaylistServices.h` has the actions the sidebar and
 the view share: `serviceFor`, `hostForNewPlaylists`, `playlistUriFor` (a
 playlist URI, or a git URL pasted into **New playlist**, which subscribes to
@@ -187,7 +228,8 @@ it), and `syncLater`, which syncs on the playlist thread and fires
 `RootlistEvents` when something changed.
 
 - **The sidebar** (`PlaylistConcept`): **New playlist** creates a playlist on
-  the playlist host, or subscribes when given a URL. Renaming renames the node
+  the playlist host (on the playlist thread when the host is versioned), or
+  subscribes when given a URL or a Radicle id. Renaming renames the node
   and, when the user may, the playlist itself. Every rootlist playlist is
   synced when the app starts. Dropping tracks on a playlist the user may
   change adds them at the end.
@@ -210,5 +252,7 @@ complete event-sourced service in about 150 lines.
 Tests: `bungalow-playlist-test` (the model, XSPF, URIs),
 `bungalow-rootlist-test` (the local service and rootlist),
 `bungalow-git-playlist-test` (the git service against folder repositories: two
-users, two devices, merges, forks, history) and `bungalow-python-plugin-test`
+users, two devices, merges, forks, history), `bungalow-radicle-playlist-test`
+(the Radicle service against a stand-in network: `rad` simulated, `git` real)
+and `bungalow-python-plugin-test`
 (the sample Python service through the plugin boundary).

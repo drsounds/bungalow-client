@@ -299,7 +299,8 @@ class Service:
     # (0: not this one; higher outranks other services). Every edit arrives
     # as a list of Change in apply_changes(). Reads and edits are called on
     # the UI thread, so keep them quick; sync(), fork() and request_merge()
-    # are called on a background thread. Raise an exception to report a
+    # are called on a background thread, as is create_playlist() for a
+    # versioned service. Raise an exception to report a
     # failure; leave a method out (or raise NotImplementedError) when the
     # service can't do that.
     def match_playlist(self, uri): return 0

@@ -324,12 +324,19 @@ ConfigView::ConfigView(SPElement *parent) : SPViewElement(parent) {
     // ── Playlist host section ──────────────────────────────────────────────
     // Where new playlists are kept: this computer, or a git repository each.
     makeLabel(this, "Playlist host (empty for this computer, or where to make a git repository per playlist,"
-                    " e.g. git@github.com:you or https://gitlab.com/you)", 20);
+                    " e.g. git@github.com:you or https://gitlab.com/you, or rad for Radicle)", 20);
 
     m_playlistHostInput = new SPInputElement(this);
     m_playlistHostInput->setId("playlistHostInput");
     m_playlistHostInput->setHeight(28);
     this->appendChild(m_playlistHostInput);
+
+    makeLabel(this, "Radicle (how to run rad and git: empty for the default, native, or wsl -d <distribution>)", 20);
+
+    m_radicleCommandInput = new SPInputElement(this);
+    m_radicleCommandInput->setId("radicleCommandInput");
+    m_radicleCommandInput->setHeight(28);
+    this->appendChild(m_radicleCommandInput);
 
     // ── MusicBrainz section ────────────────────────────────────────────────
     makeLabel(this, "MusicBrainz Contact (optional e-mail or URL, sent to MusicBrainz)", 20);
@@ -505,6 +512,12 @@ string ConfigView::getPlaylistHost() {
     return begin == string::npos ? string() : host.substr(begin, host.find_last_not_of(" 	") - begin + 1);
 }
 
+string ConfigView::getRadicleCommand() {
+    const string command = stringSetting("radicleCommand", "");
+    const size_t begin = command.find_first_not_of(" \t");
+    return begin == string::npos ? string() : command.substr(begin, command.find_last_not_of(" \t") - begin + 1);
+}
+
 string ConfigView::getMopidyEndpoint() {
     return stringSetting("mopidyEndpoint", "");
 }
@@ -673,6 +686,8 @@ void ConfigView::loadSettings() {
         m_federatedHandleInput->setValue(getFederatedHandle());
     if (m_playlistHostInput)
         m_playlistHostInput->setValue(getPlaylistHost());
+    if (m_radicleCommandInput)
+        m_radicleCommandInput->setValue(getRadicleCommand());
     if (m_musicBrainzContactInput)
         m_musicBrainzContactInput->setValue(getMusicBrainzContact());
     if (m_youTubeApiKeyInput)
@@ -732,6 +747,8 @@ void ConfigView::saveSettings() {
         obj["federatedHandle"] = m_federatedHandleInput->getValue();
     if (m_playlistHostInput)
         obj["playlistHost"] = m_playlistHostInput->getValue();
+    if (m_radicleCommandInput)
+        obj["radicleCommand"] = m_radicleCommandInput->getValue();
     if (m_musicBrainzContactInput)
         obj["musicBrainzContact"] = m_musicBrainzContactInput->getValue();
     if (m_youTubeApiKeyInput)
