@@ -469,6 +469,7 @@ if(BUILD_TESTING)
         # The playlist model (changes, diffs, merges), XSPF and git playlist URIs.
         add_executable(bungalow-playlist-test
             bungalow/tests/PlaylistTest.cpp
+            bungalow/src/playlist/MusikRef.cpp
             bungalow/src/playlist/Playlist.cpp
             bungalow/src/playlist/PlaylistPolicy.cpp
             space/src/SPContentPolicy.cpp

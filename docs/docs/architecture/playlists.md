@@ -242,6 +242,22 @@ are dropped and refused metadata is cleared. What goes out is sanitized
 again: `xspf::write()` and `Upsl::embeddedUri()`. Playlists already in the
 local database are left as they are, but their links share only what passes.
 
+Local files dropped or pasted onto a playlist (from Local Files, or a
+library track that has only a local key) become the `musik:` link that names
+what they hold ([RFC-0002](../specs/rfc-0002-musik-uri-scheme.md)). The
+translation is `app::playlists::entriesForRefs()`, and the details come from
+the library, or from the file's tags when it isn't imported:
+
+| Known | Link |
+|-------|------|
+| a valid ISRC | `musik:isrc:GBAYE0601498` |
+| artist and album | `musik:artist:Radiohead:release:OK%20Computer:track:6:name:Karma%20Police` |
+| less | `musik:track?name=Xtal&artist_name=Aphex%20Twin` |
+
+The entry also carries the title, artist and duration, so it shows before it
+resolves. It still plays from your file, because the local service finds
+library tracks by title and artist.
+
 Peer-to-peer file-sharing links are also refused wherever they come into the
 client. These are BitTorrent (`magnet:`, `.torrent` files, info hashes),
 eDonkey (`ed2k:`), Direct Connect (`dchub:`, `adc:`), Gnutella, the Thunder,

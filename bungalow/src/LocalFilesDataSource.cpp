@@ -98,6 +98,15 @@ std::string LocalFilesDataSource::getFilePathForRow(int row) const {
     return "";
 }
 
+std::vector<std::string> LocalFilesDataSource::getDragUris(const std::vector<int>& rows) {
+    std::vector<std::string> uris;
+    for (const int row : rows) {
+        const std::string path = getFilePathForRow(row);
+        if (!path.empty()) uris.push_back("file://" + path);
+    }
+    return uris;
+}
+
 std::vector<PlayQueueEntry> LocalFilesDataSource::buildQueueEntries() const {
     std::vector<PlayQueueEntry> entries;
     entries.reserve(m_rows.size());

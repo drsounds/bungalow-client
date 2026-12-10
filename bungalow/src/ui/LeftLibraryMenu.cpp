@@ -5,6 +5,7 @@
 #include "SPUri.h"
 #include "BungalowApp.h"
 #include "Database.h"
+#include "app/playlist/PlaylistEntries.h"
 #include "app/playlist/PlaylistServices.h"
 #include "playlist/RootlistEvents.h"
 #include "service/PlaylistService.h"
@@ -130,7 +131,9 @@ bool LeftLibraryMenu::drop(int /*x*/, int y, const SPDragData& data) {
     else if (service) {
         try {
             // Appended: a position past the end adds at the end.
-            service->insertRefs(uri, std::numeric_limits<int>::max(), data.uris);
+            // Local files become musik: links to what they hold (PlaylistEntries.h).
+            service->insertItems(uri, std::numeric_limits<int>::max(),
+                                 app::playlists::entriesForRefs(data.uris, app ? app->getDatabase() : nullptr));
             playlist::RootlistEvents::fireChanged(); // an open view of it shows them
             app::playlists::syncLater(uri);
             return true;

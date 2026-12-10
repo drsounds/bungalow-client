@@ -2,6 +2,7 @@
 // the row helpers, the JSON form, XSPF, git playlist URIs, and the policy
 // that keeps playlists to references and metadata.
 
+#include "playlist/MusikRef.h"
 #include "playlist/Playlist.h"
 #include "playlist/PlaylistPolicy.h"
 #include "playlist/Upsl.h"
@@ -289,6 +290,62 @@ void testPolicy() {
           "a shared link carries only shareable references");
 }
 
+// musik: links for a local file's details (RFC-0002).
+void testMusikRefs() {
+    MusicMetadata m;
+    m.isrc = "gb-aye-06-01498";
+    m.title = "Ignored";
+    expect(musikRef(m), "musik:isrc:GBAYE0601498", "a valid ISRC wins, normalized");
+
+    m = {};
+    m.isrc = "local:2f6c";  // the library's own key, not an ISRC
+    m.title = "Karma Police";
+    m.version = "Live";
+    m.artist = "Radiohead";
+    m.release = "OK Computer";
+    m.trackNumber = 6;
+    expect(musikRef(m), "musik:artist:Radiohead:release:OK%20Computer:track:6:name:Karma%20Police:version:Live",
+           "the name form with artist and album");
+
+    m.trackNumber = 0;
+    m.version.clear();
+    m.artist = "AC/DC: Live";
+    expect(musikRef(m), "musik:artist:AC%2FDC%3A%20Live:release:OK%20Computer:name:Karma%20Police",
+           "delimiters in names are encoded, no track without a number");
+
+    m.artist.clear();
+    m.albumArtist = "Various Artists";
+    expect(musikRef(m), "musik:artist:Various%20Artists:release:OK%20Computer:name:Karma%20Police",
+           "the album artist when there is no artist");
+
+    m = {};
+    m.title = "Xtal";
+    m.artist = "Aphex Twin";
+    expect(musikRef(m), "musik:track?name=Xtal&artist_name=Aphex%20Twin", "the query form without an album");
+    m.artist.clear();
+    m.release = "SAW 85-92";
+    m.trackNumber = 1;
+    expect(musikRef(m), "musik:track?name=Xtal&release_name=SAW%2085-92&number=1",
+           "the query form without an artist");
+
+    m = {};
+    expect(musikRef(m), "", "nothing to name it by");
+    m.title = "  ";
+    expect(musikRef(m), "", "a blank title");
+
+    check(isValidIsrc("USRC17607839") && !isValidIsrc("USRC1760783") && !isValidIsrc("U1RC17607839") &&
+              !isValidIsrc("LOCAL:ABCDEF"),
+          "ISRC validation");
+    expect(musikReleaseRef("Aphex Twin", "Drukqs"), "musik:artist:Aphex%20Twin:release:Drukqs", "a release");
+    expect(musikReleaseRef("", "Drukqs"), "", "a release needs an artist");
+    expect(musikArtistRef("Sigur R\xc3\xb3s"), "musik:artist:Sigur%20R%C3%B3s", "an artist, UTF-8 encoded");
+
+    // What they become is shareable.
+    for (const auto& ref : {"musik:artist:Radiohead:release:OK%20Computer:track:6:name:Karma%20Police",
+                            "musik:track?name=Xtal&artist_name=Aphex%20Twin"})
+        check(policy::checkItem(PlaylistItem(ref)).empty(), std::string(ref) + " can be in a playlist");
+}
+
 void testGitUris() {
     const auto https = GitRemote::parse("https://GitHub.com/Alice/Summer-Mix.git");
     check(https && https->scheme == "https" && https->host == "github.com" && https->owner() == "Alice" &&
@@ -346,6 +403,7 @@ int main() {
     testXspf();
     testGitUris();
     testPolicy();
+    testMusikRefs();
     if (failures == 0) std::cout << "All playlist tests passed\n";
     return failures == 0 ? 0 : 1;
 }

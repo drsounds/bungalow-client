@@ -33,6 +33,9 @@ public:
     int         getRowCount()                       override;
     std::string getTextForCell(int column, int row) override;
     std::string getTextForColumn(int column)        override;
+    /// The rows' files as file:// URIs. Dropped on a playlist they become
+    /// musik: links to what they hold (app/playlist/PlaylistEntries.h).
+    std::vector<std::string> getDragUris(const std::vector<int>& rows) override;
 
     void reload(sqlite3* db);
 

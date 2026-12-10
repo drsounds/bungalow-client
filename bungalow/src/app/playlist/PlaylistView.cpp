@@ -4,6 +4,7 @@
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
 #include "app/youtube/YouTubeSearch.h"
+#include "app/playlist/PlaylistEntries.h"
 #include "app/playlist/PlaylistItemRow.h"
 #include "app/playlist/PlaylistServices.h"
 #include "playlist/RootlistEvents.h"
@@ -54,6 +55,28 @@ std::map<std::string, std::string> nameRefFields(const std::string& ref) {
     return fields;
 }
 
+// key -> decoded value of a musik:track?name=…[&artist_name=…] ref (RFC-0002 §7);
+// empty for any other ref, or one without a name.
+std::map<std::string, std::string> queryRefFields(const std::string& ref) {
+    std::map<std::string, std::string> fields;
+    const std::string prefix = "musik:track?";
+    if (ref.rfind(prefix, 0) != 0) return fields;
+    size_t start = prefix.size();
+    while (start < ref.size()) {
+        const size_t amp = std::min(ref.find('&', start), ref.size());
+        const std::string pair = ref.substr(start, amp - start);
+        const size_t eq = pair.find('=');
+        if (eq != std::string::npos) {
+            std::string value = pair.substr(eq + 1);
+            std::replace(value.begin(), value.end(), '+', ' ');  // form encoding (§4.1)
+            fields[pair.substr(0, eq)] = playlist::percentDecode(value);
+        }
+        start = amp + 1;
+    }
+    if (fields.count("name") == 0 || fields.at("name").empty()) fields.clear();
+    return fields;
+}
+
 // The entity a playlist's stored URI refers to. What the library has becomes
 // that entity; anything else is listed by the name its URI carries.
 std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, const std::string& ref) {
@@ -74,6 +97,15 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
         if (!id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isdigit(c); }))
             if (auto label = library.label(std::stoll(id)))
                 return label;
+    } else if (const auto query = queryRefFields(ref); !query.empty()) {
+        // musik:track?name=…&artist_name=…: a recording by whatever is known of it.
+        const auto field = [&query](const char* key) {
+            const auto found = query.find(key);
+            return found == query.end() ? std::string() : found->second;
+        };
+        std::string name = field("name");
+        if (!field("version").empty()) name += " (" + field("version") + ")";
+        return std::make_shared<UnresolvedEntity>(ref, std::move(name), field("artist_name"), "", true);
     } else if (const auto fields = nameRefFields(ref); !fields.empty() && fields.count("name") == 0) {
         // musik:artist:<name>: an artist known only by name; the library's, when it has them.
         const std::string artist = fields.count("artist") ? fields.at("artist") : std::string();
@@ -270,7 +302,8 @@ bool PlaylistView::onDropRefs(const std::vector<std::string>& refs, int position
     auto* current = service();
     try {
         if (!current || !acceptsDrop()) throw std::runtime_error("This playlist isn't yours to change.");
-        current->insertRefs(m_uri, position, refs);
+        // Local files become musik: links to what they hold (PlaylistEntries.h).
+        current->insertItems(m_uri, position, playlists::entriesForRefs(refs, m_db));
     } catch (const std::exception& e) {
         showError(std::string("Could not add items to this playlist: ") + e.what());
         return false;
