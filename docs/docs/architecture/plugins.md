@@ -1,6 +1,6 @@
 ---
 title: Plugins
-sidebar_position: 7
+sidebar_position: 8
 ---
 
 # Plugins
@@ -36,6 +36,7 @@ other Bungalow header) and mirrors the native classes:
 | `service::MediaService` | `IMediaService`, with `IPlaybackListener` |
 | `service::MusicService` | `IMusicService` |
 | `service::MusicCatalogueService` | `ICatalogueService`, with `ICatalogueResults` |
+| `service::PlaylistService` | `IPlaylistService` |
 | `feature::Feature` | `IFeature` |
 | `concepts::Concept` | `IConcept`, with `IConceptContext` |
 
@@ -44,7 +45,8 @@ one, every method returns an HRESULT-style `Result`, interface out parameters
 come back AddRef'ed, strings are UTF-8 (`IString` going out), and nothing
 throws across the boundary. Capabilities are discovered with `QueryInterface`:
 a service that plays music answers `IID_IMediaService` and `IID_IMusicService`,
-a music catalogue `IID_ICatalogueService`, one with accounts `IID_IAuthAspect`.
+a music catalogue `IID_ICatalogueService`, a playlist host `IID_IPlaylistService`,
+one with accounts `IID_IAuthAspect`.
 
 `PluginSupport.h` is optional and header-only: `ComPtr`, a `ComObject<…>` base
 that supplies reference counting and `QueryInterface`, and string helpers.
@@ -207,6 +209,79 @@ class Acme(bungalow.Service):
 Complete ones are in `bungalow/examples/plugin/catalogue/`
 (`SampleCatalogue.cpp` and `sample_catalogue.py`).
 
+## Playlists
+
+A service can host playlists: the playlist view opens them, the sidebar lists
+them, and every edit is sent to the service as a list of changes. See
+[Playlists](./playlists.md) for the model. A service that keeps a history
+(event sourcing, like git) also gets the history view, forks and merge
+requests.
+
+In C++, implement `IPlaylistService` beside `IService`. Playlists, changes and
+revisions cross the boundary as JSON, in the forms documented in
+`BungalowPlugin.h`:
+
+```
+Playlist  {"uri", "name", "description", "owner", "revision", "items": [Item...]}
+Item      {"uri", "title", "creator", "durationMs"}            only "uri" is required
+Change    {"op": "rename", "name"} | {"op": "describe", "description"}
+          | {"op": "insert", "position", "items": [Item...]}
+          | {"op": "remove", "position", "count", "items"?}
+          | {"op": "move", "position", "count", "destination", "items"?}
+Revision  {"id", "parents": [id...], "author", "timestamp", "message", "changes": [Change...]}
+```
+
+```cpp
+class MyPlaylists : public ComObject<IService, IPlaylistService> {
+    Result BUNGALOW_CALL MatchUri(const char* uri, int32_t* out) override {
+        *out = std::strncmp(uri, "acme:playlist:", 14) == 0 ? 5 : 0;
+        return kOk;
+    }
+    Result BUNGALOW_CALL GetFeatures(uint32_t* out) override { *out = kPlaylistCreates; return kOk; }
+    Result BUNGALOW_CALL GetPlaylist(const char* uri, IString** outJson, IString**) override {
+        return returnString(load(uri), outJson);   // the Playlist as JSON; *outJson = nullptr for none
+    }
+    Result BUNGALOW_CALL ApplyChanges(const char* uri, const char* changesJson, const char* message,
+                                      IString** outRevision, IString** outError) override {
+        if (!fits(uri, changesJson)) {
+            returnString("The playlist has changed", outError);   // shown to the user
+            return kFail;
+        }
+        …
+    }
+    Result BUNGALOW_CALL GetHead(const char*, IString**, IString**) override { return kNotImpl; }
+    …
+};
+```
+
+Return `kNotImpl` for what the service can't do. Put a message for the user in
+`outError` when a call fails. `GetPermissions` returns `kPlaylistRead`,
+`kPlaylistWrite`, … flags, and `GetFeatures` returns `kPlaylistCreates`,
+`kPlaylistVersioned`, `kPlaylistForks` and `kPlaylistMergeRequests`.
+
+In Python, override `match_playlist(uri)` and the methods the service supports:
+
+| Method | Returns |
+|--------|---------|
+| `match_playlist(uri)` | 0 for a URI it doesn't host; higher outranks other services |
+| `playlists()`, `playlist(uri)` | the user's own `bungalow.Playlist`s; one, or `None` |
+| `permissions(uri)` | `bungalow.READ \| WRITE \| DELETE \| SHARE \| FORK` |
+| `create_playlist(name)`, `delete_playlist(uri)` | the new URI; nothing |
+| `apply_changes(uri, changes, message)` | the new revision id, or `None` |
+| `head(uri)`, `revisions(uri, since, limit)`, `snapshot(uri, revision)` | a revision id; `bungalow.Revision`s, newest first; a `Playlist` or `None` |
+| `receive_revisions(uri, revisions)` | the new head |
+| `sync(uri)`, `fork(uri)`, `request_merge(uri, title, body)` | whether it changed; the fork's URI; a URL |
+
+`changes` are `bungalow.Change`s (`Change.insert(position, items)`,
+`Change.remove(position, count)`, …), and `change.apply(playlist)` applies one,
+raising `ValueError` when it doesn't fit. Features follow from what the class
+overrides: `create_playlist` makes it create playlists, `head`/`revisions`/
+`snapshot` make it versioned, `fork` and `request_merge` add those. Raise an
+exception to report a failure, and its message is shown to the user.
+
+`bungalow/examples/plugin/playlists/sample_playlists.py` is a complete,
+event-sourced one: a playlist is its list of revisions, replayed.
+
 ## Threading
 
 - The host calls `IApplication`, lifecycle, sign-in and playback methods on
@@ -214,6 +289,9 @@ Complete ones are in `bungalow/examples/plugin/catalogue/`
 - `IMusicService` lookups and `ICatalogueService` calls (the catalogue methods
   in Python) run on background threads, may block, and must be thread-safe.
   All catalogues are asked from one thread, so a slow one delays the others.
+- `IPlaylistService` reads, permissions and edits run on the UI thread, so
+  keep them quick. `Sync`, `Fork` and `RequestMerge` run on the playlist
+  thread and may block on the network.
 - A plugin may call `ILoginCallback` and `IPlaybackListener` from any thread.
   The host moves them to the UI thread, and drops playback events that arrive
   after the service was removed.
@@ -223,8 +301,8 @@ Complete ones are in `bungalow/examples/plugin/catalogue/`
 `PluginManager` loads each library, asks it for its `IApplication` and calls
 `OnActivate` with a recording context. Every `IService` registered there is
 wrapped by `wrapService()` (`ComServiceAdapter.h`) into a native `Service`,
-`MediaService` or `MusicService` (also a `MusicCatalogueService` when it is
-one) and added to the `ServiceManager`, so the
+`MediaService` or `MusicService` (also a `MusicCatalogueService` and a
+`PlaylistService` when it is one) and added to the `ServiceManager`, so the
 `PlaybackCoordinator` and the accounts view at `bungalow:accounts` treat it
 like a built-in one. A plugin cannot take the id of a service that already
 exists.

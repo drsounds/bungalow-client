@@ -16,6 +16,8 @@ Bungalow keeps its data in the user data directory,
 | `bungalow.db` | the library database, unless `resources/bungalow.db` exists next to the executable |
 | `cache/uris/` | the URI store's JSON cache, one file per URI |
 | `favicons/` | cached favicons for bookmarked sites and apps |
+| `playlists/git/` | bare clones of the git repositories of playlists the user has opened |
+| `playlists/secrets/` | encrypted credentials for git hosts (HTTPS sign-ins, the GitHub token) |
 | `cef/` | the CEF profile and cache (WTL with CEF) |
 
 ## Folders the user can add apps to
@@ -47,6 +49,7 @@ startup:
 | `aeroHeaderStyle` | number | `2` (glossy) | Frutiger Aero header style, `0`–`4` |
 | `fullWidthAddressBar` | bool | `true` | show the address field in the header |
 | `developerMode` | bool | `false` | DevTools button for apps and sites |
+| `playlistHost` | string | `""` | where new playlists are made: empty for this computer, or a git base such as `git@github.com:alice`, `https://git.example.org/alice` or a folder ([Playlists](../architecture/playlists.md)) |
 
 Despite the `aero` prefix, the hue, saturation and lightness apply to every
 skin.

@@ -50,12 +50,16 @@ std::string joinGitBase(const std::string& base, const std::string& name);
 std::string gitRepositoryName(const std::string& playlistName);
 
 /// The URI of the playlist in a git repository: the repository's URL,
-/// base62 encoded (RFC-0001 §4.1), after musik:playlist:git:.
+/// base62 encoded (RFC-0001 §4.1), after musik:playlist:git:. Readers also
+/// take the scheme aliases navigation uses (bungalow:, space:, spotify:,
+/// spacify:), as for federated links; canonicalUri() spells it as musik:.
 struct GitPlaylistUri {
     static constexpr const char* kPrefix = "musik:playlist:git:";
 
     static bool isGitPlaylistUri(const std::string& uri);
     static std::string make(const std::string& remoteUrl);
+    /// `uri` with the musik: scheme; `uri` as it is when it isn't a git playlist URI.
+    static std::string canonicalUri(const std::string& uri);
     /// The repository's URL; nullopt when `uri` is not a git playlist URI or
     /// doesn't decode to a repository URL.
     static std::optional<std::string> remoteUrl(const std::string& uri);

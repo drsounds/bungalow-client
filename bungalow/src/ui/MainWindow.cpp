@@ -8,6 +8,7 @@
 #include "web/BookmarkManager.h"
 #include "web/SiteUri.h"
 #include "playlist/Upsl.h"
+#include "playlist/git/GitPlaylistUri.h"
 
 #include "BungalowApp.h"
 #include "SPInputElement.h"
@@ -56,11 +57,14 @@ namespace ui {
 
     // ── Helper: normalize alternative URI scheme prefixes ────────────────────
     // space:, bungalow:, and musik: are all aliases for the bungalow: scheme,
-    // except federated playlist links, which are canonically musik:federated:
-    // (RFC-0001) whichever spelling they came in.
+    // except federated and git playlist links, which are canonically musik:
+    // (musik:federated:, RFC-0001; musik:playlist:git:) whichever spelling
+    // they came in.
     static string normalizeScheme(const string& uri) {
         if (playlist::Upsl::isUpsl(uri))
             return playlist::Upsl::canonicalUri(uri);
+        if (playlist::GitPlaylistUri::isGitPlaylistUri(uri))
+            return playlist::GitPlaylistUri::canonicalUri(uri);
         static const pair<const char*, const char*> kAliases[] = {
             { "space:",    "bungalow:" },
             { "bungalow:", "bungalow:" },

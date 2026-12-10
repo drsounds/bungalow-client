@@ -161,12 +161,32 @@ std::string GitPlaylistUri::make(const std::string& remoteUrl) {
     return kPrefix + base62::encode(remoteUrl);
 }
 
+namespace {
+
+// Where the encoded URL starts after any spelling of the prefix; npos for none.
+size_t encodedStart(const std::string& uri) {
+    static const char* const kSchemes[] = {"musik:", "bungalow:", "space:", "spotify:", "spacify:"};
+    static const std::string kRest = "playlist:git:";
+    for (const char* scheme : kSchemes) {
+        const size_t length = std::char_traits<char>::length(scheme);
+        if (uri.compare(0, length, scheme) == 0 && uri.compare(length, kRest.size(), kRest) == 0)
+            return length + kRest.size();
+    }
+    return std::string::npos;
+}
+
+} // namespace
+
 std::optional<std::string> GitPlaylistUri::remoteUrl(const std::string& uri) {
-    const std::string prefix = kPrefix;
-    if (uri.rfind(prefix, 0) != 0) return std::nullopt;
-    const auto url = base62::decode(uri.substr(prefix.size()));
+    const size_t start = encodedStart(uri);
+    if (start == std::string::npos) return std::nullopt;
+    const auto url = base62::decode(uri.substr(start));
     if (!url || !GitRemote::parse(*url)) return std::nullopt;
     return url;
+}
+
+std::string GitPlaylistUri::canonicalUri(const std::string& uri) {
+    return isGitPlaylistUri(uri) ? kPrefix + uri.substr(encodedStart(uri)) : uri;
 }
 
 std::optional<GitRemote> GitPlaylistUri::remote(const std::string& uri) {

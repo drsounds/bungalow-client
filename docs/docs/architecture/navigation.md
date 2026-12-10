@@ -90,6 +90,7 @@ in use:
 | `bungalow:curator:<name>`, `bungalow:store:<name>` | curator and store pages | `WebConcept` |
 | `bungalow:search:<query>`, `bungalow:search?q=<query>` | `SearchView` | `SearchConcept` |
 | `musik:federated:user:<handle>:playlist:<uuid>[:<body>]` | `PlaylistView` (federated playlist, RFC-0001) | `PlaylistConcept` |
+| `musik:playlist:git:<base62 URL>` | `PlaylistView` (playlist in a git repository, RFC-0003) | `PlaylistConcept` |
 | `bungalow:artist:<isni>`, anything else | template from `views/` | `SpaceView` |
 
 The complete list, including entity URIs, is in
@@ -143,20 +144,27 @@ calls `refreshSidebar()`. Selecting an item navigates to its URI.
 ### The rootlist
 
 `bungalow:rootlist` is the user's ordered list of playlists, stored in the
-`rootlist` table (`uri`, `title`, `position`) with the playlists themselves in
-`playlists`. `PlaylistConcept` shows it at the end of the sidebar after a gap,
-headed by **New playlist**: clicking it turns its label into an input, and the
-submitted name becomes a new playlist at the top of the list. Playlists can be
-dragged into a new order, and renamed or deleted from their context menu.
-`playlist::RootlistManager` makes the changes and fires `RootlistEvents`, which
-the concept follows to refresh the sidebar.
+`rootlist` table (`uri`, `title`, `position`). `PlaylistConcept` shows it at
+the end of the sidebar after a gap, headed by **New playlist**: clicking it
+turns its label into an input. The submitted name becomes a new playlist at
+the top of the list, made on the **Playlist host** set in Settings. A git
+repository URL subscribes to that playlist instead. Playlists can be dragged
+into a new order, renamed or removed from their context menu, and tracks
+dropped on one are added to it. `playlist::RootlistManager` changes the list
+and fires `RootlistEvents`, which the concept follows to refresh the sidebar.
 
-Playlists are federated ([RFC-0001](../specs/rfc-0001-universal-playlist-sharing.md)):
+The list only points at playlists. Each one lives in the playlist service
+that hosts its URI: the user's own in the library database, others in git
+repositories or in a plugin. See [Playlists](./playlists.md).
+
+Local playlists are federated ([RFC-0001](../specs/rfc-0001-universal-playlist-sharing.md)):
 each is listed by its hosted link,
 `musik:federated:user:<handle>:playlist:<uuid>`. New playlists belong to the
 **Federated Handle** set in Settings (`federatedHandle` in `settings.json`,
-`@<user name>@localhost` until set); a playlist keeps the handle it was created
-with, since the handle and id are its identity. `PlaylistView` opens any
-federated link: a hosted link shows the user's own playlist from the database,
+`@<user name>@localhost` until set). A playlist keeps the handle it was
+created with, since the handle and id are its identity. `PlaylistView` opens
+any playlist a service hosts. A hosted link shows the user's own playlist,
 and a link with an embedded body shows the playlist it carries, marked
-"shared by" its handle. `playlist::Upsl` parses and builds the links.
+"shared by" its handle. `playlist::Upsl` parses and builds the links. Git
+playlists are `musik:playlist:git:<base62 URL>`
+([RFC-0003](../specs/rfc-0003-git-playlists.md)).

@@ -220,6 +220,16 @@ void testGitUris() {
     check(ssh && ssh->port == "2222" && ssh->name() == "mix", "an ssh:// URL with a port");
     const auto drive = GitRemote::parse("C:\\Playlists\\mix.git");
     check(drive && drive->isLocal() && drive->name() == "mix", "a Windows path is local, not scp-like");
+
+    // Navigation spells musik: as bungalow: and friends; the URI survives it.
+    const std::string aliasUri = GitPlaylistUri::make("git@github.com:alice/mix.git");
+    const std::string aliased = "bungalow:" + aliasUri.substr(std::string("musik:").size());
+    check(GitPlaylistUri::remoteUrl(aliased).value_or("") == "git@github.com:alice/mix.git",
+          "a git playlist URI is read under the bungalow: alias");
+    expect(GitPlaylistUri::canonicalUri(aliased), aliasUri, "and spelled back as musik:");
+    expect(GitPlaylistUri::canonicalUri("bungalow:playlist:other:x"), "bungalow:playlist:other:x",
+           "other URIs are left alone");
+    check(!GitPlaylistUri::isGitPlaylistUri("bungalow:playlist:gitx:abc"), "only the exact prefix counts");
     const auto file = GitRemote::parse("file:///C:/Playlists/mix.git");
     check(file && file->isLocal() && file->path == "C:/Playlists/mix.git", "a file URL");
     check(!GitRemote::parse("ftp://example.org/x").has_value(), "other schemes are refused");

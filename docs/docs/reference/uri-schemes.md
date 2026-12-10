@@ -13,6 +13,7 @@ Bungalow uses these URI schemes:
 | `sp://` | files inside an app bundle | `sp://modern/skins/modern/images/skin.png` |
 | `musik:` | portable, service-independent content ([RFC-0002](../specs/rfc-0002-musik-uri-scheme.md)) | `musik:isrc:GBAYE0601498` |
 | `musik:federated:` | decentralised, shareable playlists ([RFC-0001](../specs/rfc-0001-universal-playlist-sharing.md)) | `musik:federated:user:@me@example.social:playlist:<uuid>` |
+| `musik:playlist:git:` | playlists hosted in git repositories ([RFC-0003](../specs/rfc-0003-git-playlists.md)) | `musik:playlist:git:<base62 of the repository URL>` |
 
 ## Aliases
 
@@ -50,6 +51,7 @@ view that accepts the URI. See [Navigation](../architecture/navigation.md).
 | `bungalow:table:<name>:<id>` | One row of a user table | `DatabaseFeature` |
 | `bungalow:search`, `bungalow:search:<query>`, `bungalow:search?q=<query>` | Unified search | `SearchConcept` |
 | `musik:federated:user:<handle>:playlist:<uuid>[:<body>]` | A federated playlist ([RFC-0001](../specs/rfc-0001-universal-playlist-sharing.md)); kept as `musik:` when navigating, and the legacy `bungalow:federated:`/`spacify:federated:` spellings are rewritten to it | `PlaylistConcept` |
+| `musik:playlist:git:<base62 URL>` | A playlist in a git repository ([RFC-0003](../specs/rfc-0003-git-playlists.md)); kept as `musik:` when navigating, like federated links | `PlaylistConcept` |
 | `bungalow:rootlist` | The user's ordered playlists, shown at the end of the sidebar (not a view) | `PlaylistConcept` |
 | `bungalow:site:<host>[:<path>…][?query][#fragment]` | A web site | `WebConcept` |
 | `bungalow:app:<id>[:<segment>…]` | An app bundle, or `https://<id>.apps.bungalow.se` | `WebConcept` |
@@ -116,3 +118,16 @@ https://ups.bungalow.net/user/<handle>/playlist/<uuid>[/<body>][?sig=<signature>
 
 The Java client parses UPSLs and shows a preview. The C++ client doesn't handle
 them yet. See [Specifications](../specs/index.md).
+
+## `musik:playlist:git:`
+
+A playlist hosted in a git repository ([RFC-0003](../specs/rfc-0003-git-playlists.md)):
+the repository's URL, base62 encoded, after the prefix.
+
+```
+musik:playlist:git:<base62 of https://github.com/alice/road-trip.git>
+musik:playlist:git:<base62 of git@github.com:alice/road-trip.git>
+```
+
+The C++ client opens, subscribes to, forks and syncs them through
+`playlist::GitPlaylistService`. See [Playlists](../architecture/playlists.md).

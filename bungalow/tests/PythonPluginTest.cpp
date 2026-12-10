@@ -7,6 +7,7 @@
 #include "service/BackgroundWorker.h"
 #include "service/MusicCatalogueService.h"
 #include "service/MusicService.h"
+#include "service/PlaylistService.h"
 #include "service/ServiceManager.h"
 #include "service/SessionCipher.h"
 
@@ -303,6 +304,114 @@ void testCataloguePlugin(PythonHost& python) {
     fs::remove_all(dir, ec);
 }
 
+void testPlaylistPlugin(PythonHost& python) {
+    ServiceManager services;
+    services.startAll();
+    PluginManager plugins(services, inlineExecutor());
+    const fs::path file = fs::path(BUNGALOW_TEST_PYTHON_PLUGIN_DIR) / "playlists" / "sample_playlists.py";
+    std::string error;
+    check(python.loadFile(file, plugins, PluginSource::External, &error), "the sample playlists load: " + error);
+
+    const auto hosts = services.getServices<PlaylistService>();
+    check(hosts.size() == 1 && hosts[0]->getId() == "pysample.playlists" &&
+              services.getServices<MusicCatalogueService>().empty(),
+          "its service hosts playlists, and only that");
+    if (hosts.size() != 1) return;
+    PlaylistService& host = *hosts[0];
+    using Change = playlist::PlaylistChange;
+    using Item = playlist::PlaylistItem;
+
+    check(host.matchUri("pysample:playlist:1") == 5 && host.matchUri("musik:playlist:git:abc") == 0,
+          "match_playlist claims its URIs");
+    check(host.getFeatures() == (PlaylistService::CreatesPlaylists | PlaylistService::Versioned |
+                                 PlaylistService::Forks | PlaylistService::MergeRequests),
+          "its features come from what it overrides");
+
+    const std::string uri = host.createPlaylist("Python Mix");
+    check(uri.rfind("pysample:playlist:", 0) == 0, "create_playlist returns its URI");
+    check(host.can(uri, PlaylistService::Write) && !host.can("pysample:playlist:99", PlaylistService::Read),
+          "permissions are the plugin's");
+    host.insertRefs(uri, 0, {"musik:isrc:A", "musik:isrc:B", "musik:isrc:C"});
+    const std::string moved = host.moveRows(uri, {2}, 0);
+    auto playlist = host.getPlaylist(uri);
+    check(playlist && playlist->name == "Python Mix" && playlist->items.size() == 3 &&
+              playlist->items[0].uri == "musik:isrc:C" && playlist->revision == moved,
+          "changes go through apply_changes, and the playlist reads back");
+    check(host.getPlaylists().size() == 1, "playlists() lists the user's own");
+
+    std::string refused;
+    try {
+        host.applyChanges(uri, {Change::remove(7)}, "");
+    } catch (const std::runtime_error& e) {
+        refused = e.what();
+    }
+    check(!refused.empty(), "a change that doesn't fit is an error: " + refused);
+
+    // History, newest first, with each revision's changes.
+    const auto revisions = host.getRevisions(uri);
+    check(revisions.size() == 3 && revisions[0].id == host.getHead(uri) && revisions[0].changes.size() == 1 &&
+              revisions[0].changes[0].kind == Change::Kind::Move && revisions[2].parents.empty(),
+          "revisions are read with their changes");
+    check(host.getRevisions(uri, revisions[2].id).size() == 2 && host.getRevisions(uri, "", 1).size() == 1,
+          "since and limit are passed on");
+    const auto before = host.getSnapshot(uri, revisions[1].id);
+    check(before && before->items.size() == 3 && before->items[0].uri == "musik:isrc:A", "a snapshot is read");
+    check(!host.getSnapshot(uri, "nope"), "an unknown revision has no snapshot");
+
+    // Revisions made elsewhere; a removal that names its item crosses as such.
+    playlist::PlaylistRevision theirs;
+    theirs.author = "Carol";
+    theirs.timestamp = 1700000000;
+    theirs.message = "Drop B";
+    Change dropB = Change::remove(2);
+    dropB.items = {Item("musik:isrc:B")};
+    theirs.changes = {dropB};
+    const std::string head = host.receiveRevisions(uri, {theirs});
+    const auto latest = host.getRevisions(uri, "", 1);
+    check(head == host.getHead(uri) && latest.size() == 1 && latest[0].author == "Carol" &&
+              latest[0].timestamp == 1700000000 && latest[0].changes.size() == 1 &&
+              latest[0].changes[0].items.size() == 1 && host.getPlaylist(uri)->items.size() == 2,
+          "received revisions are recorded as they were made");
+    dropB = Change::remove(0); // the row of C...
+    dropB.items = {Item("musik:isrc:A")}; // ...said to be A
+    theirs.changes = {dropB};
+    bool mismatched = false;
+    try {
+        host.receiveRevisions(uri, {theirs});
+    } catch (const std::runtime_error&) {
+        mismatched = true;
+    }
+    check(mismatched, "a removal whose items aren't there is refused by the plugin's apply()");
+
+    // Sync, fork and merge requests run on a background thread.
+    std::string fork, url, notFork;
+    bool synced = true;
+    std::thread worker([&] {
+        synced = host.sync(uri);
+        fork = host.forkPlaylist(uri);
+        host.insertRefs(fork, 99, {"musik:isrc:D"});
+        url = host.requestMerge(fork, "More", "");
+        try {
+            host.requestMerge(uri, "x", "");
+        } catch (const std::runtime_error& e) {
+            notFork = e.what();
+        }
+    });
+    worker.join();
+    check(!synced, "sync says nothing changed");
+    check(!fork.empty() && fork != uri && host.getRevisions(fork).size() == 5 &&
+              host.getRevisions(uri).size() == 5,
+          "a fork has the history and its own changes, which the merge brings back");
+    check(url == "https://example.invalid/merge/" + fork.substr(fork.rfind(':') + 1) &&
+              host.getPlaylist(uri)->items.back().uri == "musik:isrc:D",
+          "a merge request returns its URL");
+    check(notFork == "This playlist isn't a fork of another one.", "its errors explain themselves");
+
+    host.deletePlaylist(fork);
+    check(!host.getPlaylist(fork) && host.getPlaylists().size() == 1, "delete_playlist forgets it");
+    plugins.unloadAll();
+}
+
 } // namespace
 
 int main() {
@@ -318,6 +427,7 @@ int main() {
     if (python) {
         testSamplePlugin(*python);
         testCataloguePlugin(*python);
+        testPlaylistPlugin(*python);
         testOtherPlugins(*python);
         python.reset();
     }
