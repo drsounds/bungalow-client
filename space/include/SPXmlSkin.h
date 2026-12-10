@@ -31,6 +31,10 @@ namespace space {
     /// A selector with mode="dark"/"light" wins over one without a mode in
     /// that colour scheme and is ignored in the other.
     ///
+    /// Elements with a skin part (SPElement::getSkinPart) also match
+    /// sp-<type>::<part>, which wins over sp-<type>; e.g. info bars use
+    /// sp-infobar::info, ::warning and ::error.
+    ///
     /// Vertical scrollbars are styled by sp-scrollbar::vertical::top, ::bottom,
     /// ::space (the track) and ::thumb. The sprites set the scrollbar's width,
     /// the button heights and the thumb's minimum height. On ::top and

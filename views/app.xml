@@ -6,6 +6,7 @@
     <input id="searchInput" />
     <input id="addressInput" />
   </appheader>
+  <infobar id="infobar" height="32" />
   <hbox flex="1" id="body">
     <vbox width="300" id="leftSidebar">
       <tabbar id="leftTabBar" height="28" />

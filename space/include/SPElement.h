@@ -365,6 +365,9 @@ namespace space {
 
         virtual void paint(int x, int y, SPGraphicsContext *c);
         string getType() override;
+        /// A variant of the element for skins: a non-empty part makes skin.xml
+        /// match sp-<type>::<part> before sp-<type>, e.g. sp-infobar::warning.
+        virtual string getSkinPart() { return ""; }
         virtual void setUri(const string &uri) override;
         virtual void paint(int x, int y, int width, int height, SPGraphicsContext* c);
         void resizeToText(bool width, bool height);

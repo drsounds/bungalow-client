@@ -112,7 +112,9 @@ A `skin.xml` (`SPXmlSkin`) declares resources and selectors. An excerpt from
 ```
 
 Selectors match an element's type with an `sp-` prefix (`sp-button`,
-`sp-view`, `sp-viewstack`, `sp-tabbarview`, …).
+`sp-view`, `sp-viewstack`, `sp-tabbarview`, …). Elements that have variants
+report a skin part (`SPElement::getSkinPart()`). These elements also match
+`sp-<type>::<part>`, which takes precedence over `sp-<type>`.
 
 | Property | Value |
 |----------|-------|
@@ -143,6 +145,31 @@ track, e.g. a concave cap: the track runs underneath, the buttons are drawn on
 top of the thumb, and the thumb travels to the edges of the overflow, so it
 nestles into the caps at either end. Each part can have `state="active"` while
 it is held down. Without these selectors the scrollbar is a thin rounded thumb.
+
+### Info bars
+
+[Info bars](./elements-and-xul.md#info-bars) are styled per status:
+
+| Selector | Status |
+|----------|--------|
+| `sp-infobar::info` | information: blue, with an info icon |
+| `sp-infobar::warning` | warning: orange, with a flag |
+| `sp-infobar::error` | error: red, with a flag |
+
+The bar draws its icon in the status colour on top of the sprite. The
+selector's `color` property sets the message colour, which defaults to near
+black for the light sprites. Without a selector for its status, the bar is a
+plain fill in the status colour, with white text and icon. The status colours
+should not follow the hue slider, so point these selectors at an untinted copy
+of the sheet:
+
+```xml
+<image src="sp://modern/skins/modern/images/skin.png" id="status" tint="false" />
+...
+<selector match="sp-infobar::warning">
+  <property name="skin" value="url(#status)" slice="160,64;175,79" nine-patch="5,4,5,4" />
+</selector>
+```
 
 A selector with `mode="dark"` or `mode="light"` takes precedence over one
 without a mode in that colour scheme and is ignored in the other. Sprites and

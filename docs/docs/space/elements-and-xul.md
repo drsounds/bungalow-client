@@ -21,6 +21,7 @@ The main window is itself XUL:
     <input id="searchInput" />
     <input id="addressInput" />
   </appheader>
+  <infobar id="infobar" height="32" />
   <hbox flex="1" id="body">
     <vbox width="300" id="leftSidebar">
       <tabbar id="leftTabBar" height="28" />
@@ -36,6 +37,10 @@ The main window is itself XUL:
 `ui::MainWindow` loads it with `loadXUL("views/app.xml")`, finds the parts with
 `getElementById()` and wires them up in `layout()`. Elements that `MainWindow`
 creates itself are returned from its `createElement()` override.
+
+The `<infobar>` between the header and the body starts hidden.
+`MainWindow::showMessage(status, text)` shows it, and
+`BungalowApp::showError()` reports errors through it.
 
 ## Content tags
 
@@ -54,12 +59,36 @@ These tags are available in view markup and templates (`SPElement::createElement
 | `<button>` | `SPButtonElement` | `onclick` posts back the named action |
 | `<input>` | `SPInputElement` | a named field is sent with postbacks |
 | `<checkbox>` | `SPCheckBoxElement` | a check box |
+| `<infobar>` | `SPInfoBarElement` | a [notice bar](#info-bars); the message is the element body |
 
 Shell-level elements such as `<appheader>`, `<appfooter>`, `<tabbar>`,
 `<treeview>` and `<viewstack>` are used in `app.xml`. The framework also has
 tables (`SPTableViewElement` with `SPTableDataSource`), dropdowns, a seek bar,
 the now-playing bar, a colour chooser and the Aero colour slider, which views
 create in code.
+
+## Info bars
+
+An info bar is a one-line notice strip, like the one Spotify shows between its
+header and the main area. It has a status icon, a message, an optional action
+button and a dismiss button:
+
+```xml
+<infobar status="warning" action="Retry">Couldn't reach the server.</infobar>
+```
+
+| Attribute | Meaning |
+|-----------|---------|
+| `status` | `info` (blue, info icon), `warning` (orange, flag) or `error` (red, flag); default `info` |
+| `action` | label of an action button; leave it out for no button |
+| `closable` | `false` hides the dismiss button |
+
+In code, `SPInfoBarElement::show(SPInfoBarStatus::Error, "…")` sets the status
+and message and shows the bar. `setActionLabel()` and `setClosable()` set the
+other attributes. The bar fires `action` when its button is clicked. It fires
+`dismiss` after the user closes it. When the bar is shown or hidden, its
+parent is laid out again, so the content below moves to make room. Skins style
+each status with [`sp-infobar::<status>`](./skins.md#info-bars).
 
 ## Rich text and links
 

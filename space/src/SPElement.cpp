@@ -23,6 +23,7 @@
 #include "SPStylesheet.h"
 #include "SPFontStyle.h"
 #include "SPImageElement.h"
+#include "SPInfoBarElement.h"
 #include "SPInputElement.h"
 #include "SPCheckBoxElement.h"
 #include "SPSectionElement.h"
@@ -1633,6 +1634,8 @@ namespace space {
 			elm = new SPSectionElement(parent);
 		} else if (tagName == "page") {
 			elm = new SPPageElement(parent);
+		} else if (tagName == "infobar") {
+			elm = new SPInfoBarElement(parent);
 		} else {
 			elm = new SPElement(parent);
 		}

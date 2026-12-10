@@ -16,7 +16,7 @@
 #include "SPWindowElement.h"
 #include "SPSplitterElement.h"
 #include "SPNavigateEventArgs.h"
-#include "SPInfoElement.h"
+#include "SPInfoBarElement.h"
 #include "SPTreeItem.h"
 #include "SPViewStackElement.h"
 #include "SPTextElement.h"
@@ -47,12 +47,18 @@ namespace ui {
     }
 
     void MainWindow::hideMessage() {
-        this->infoElement->hide();
-        this->infoElement->invalidate();
+        if (infoBar) infoBar->hide();
     }
 
     void MainWindow::showMessage(SPMessageType msgType, string msg) {
-        this->infoElement->show(msgType, msg);
+        SPInfoBarStatus status = SPInfoBarStatus::Info;
+        if (msgType == Warning) status = SPInfoBarStatus::Warning;
+        else if (msgType == Error) status = SPInfoBarStatus::Error;
+        showMessage(status, msg);
+    }
+
+    void MainWindow::showMessage(SPInfoBarStatus status, const string& msg) {
+        if (infoBar) infoBar->show(status, msg);
     }
 
     // ── Helper: normalize alternative URI scheme prefixes ────────────────────
@@ -277,10 +283,9 @@ namespace ui {
         addressElement->addEventListener("enter", reinterpret_cast<SPCallback>(&MainWindow::onAddressEntered), this, this);
         addressElement->hide();
 
-        infoElement = new space::SPInfoElement(this);
-        infoElement->setHeight(28);
-        infoElement->setId("Info");
-        infoElement->hide();
+        // Notices between the header and the body; hidden until showMessage().
+        infoBar = (SPInfoBarElement *)this->getElementById("infobar");
+        infoBar->hide();
 
         body = (SPHBoxElement *)this->getElementById("body");
         body->setFlex(1);
