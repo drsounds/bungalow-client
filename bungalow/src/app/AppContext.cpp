@@ -33,6 +33,13 @@ service::Executor catalogueExecutor() {
     };
 }
 
+service::Executor playlistExecutor() {
+    return [](std::function<void()> task) {
+        if (auto* app = BungalowApp::current())
+            if (auto* worker = app->getPlaylistWorker()) worker->post(std::move(task));
+    };
+}
+
 service::Executor uiExecutor() {
     auto* app = BungalowApp::current();
     return app ? app->getUiExecutor() : service::Executor([](std::function<void()>) {});

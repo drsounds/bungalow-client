@@ -321,6 +321,16 @@ ConfigView::ConfigView(SPElement *parent) : SPViewElement(parent) {
     m_federatedHandleInput->setHeight(28);
     this->appendChild(m_federatedHandleInput);
 
+    // ── Playlist host section ──────────────────────────────────────────────
+    // Where new playlists are kept: this computer, or a git repository each.
+    makeLabel(this, "Playlist host (empty for this computer, or where to make a git repository per playlist,"
+                    " e.g. git@github.com:you or https://gitlab.com/you)", 20);
+
+    m_playlistHostInput = new SPInputElement(this);
+    m_playlistHostInput->setId("playlistHostInput");
+    m_playlistHostInput->setHeight(28);
+    this->appendChild(m_playlistHostInput);
+
     // ── MusicBrainz section ────────────────────────────────────────────────
     makeLabel(this, "MusicBrainz Contact (optional e-mail or URL, sent to MusicBrainz)", 20);
 
@@ -489,6 +499,12 @@ static string stringSetting(const char* key, const string& fallback) {
     return obj.contains(key) && obj.at(key).is_string() ? obj.at(key).get<string>() : fallback;
 }
 
+string ConfigView::getPlaylistHost() {
+    const string host = stringSetting("playlistHost", "");
+    const size_t begin = host.find_first_not_of(" 	");
+    return begin == string::npos ? string() : host.substr(begin, host.find_last_not_of(" 	") - begin + 1);
+}
+
 string ConfigView::getMopidyEndpoint() {
     return stringSetting("mopidyEndpoint", "");
 }
@@ -655,6 +671,8 @@ void ConfigView::loadSettings() {
         m_musicFolderInput->setValue(DownloadManager::getMusicFolder());
     if (m_federatedHandleInput)
         m_federatedHandleInput->setValue(getFederatedHandle());
+    if (m_playlistHostInput)
+        m_playlistHostInput->setValue(getPlaylistHost());
     if (m_musicBrainzContactInput)
         m_musicBrainzContactInput->setValue(getMusicBrainzContact());
     if (m_youTubeApiKeyInput)
@@ -712,6 +730,8 @@ void ConfigView::saveSettings() {
     // An invalid handle is not saved; the field shows the current one again on load.
     if (m_federatedHandleInput && playlist::Upsl::isValidHandle(m_federatedHandleInput->getValue()))
         obj["federatedHandle"] = m_federatedHandleInput->getValue();
+    if (m_playlistHostInput)
+        obj["playlistHost"] = m_playlistHostInput->getValue();
     if (m_musicBrainzContactInput)
         obj["musicBrainzContact"] = m_musicBrainzContactInput->getValue();
     if (m_youTubeApiKeyInput)

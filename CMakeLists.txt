@@ -19,6 +19,11 @@ if(BUNGALOW_ENABLE_PYTHON)
     list(APPEND VCPKG_MANIFEST_FEATURES "python")
 endif()
 
+option(BUNGALOW_ENABLE_GIT "Host playlists in git repositories (libgit2): GitPlaylistService and its per-host subclasses" ON)
+if(BUNGALOW_ENABLE_GIT)
+    list(APPEND VCPKG_MANIFEST_FEATURES "git")
+endif()
+
 project(BungalowNative LANGUAGES C CXX)
 include(CTest)
 
@@ -52,6 +57,15 @@ endif()
 if(BUNGALOW_ENABLE_PYTHON)
     find_package(Python3 COMPONENTS Development REQUIRED)
     find_package(pybind11 CONFIG REQUIRED)
+endif()
+
+# Playlists in git repositories. Everything that hosts them links this; the
+# sources compile to nothing without BUNGALOW_GIT.
+if(BUNGALOW_ENABLE_GIT)
+    find_package(libgit2 CONFIG REQUIRED)
+    add_library(bungalow-git INTERFACE)
+    target_compile_definitions(bungalow-git INTERFACE BUNGALOW_GIT)
+    target_link_libraries(bungalow-git INTERFACE libgit2::libgit2package)
 endif()
 
 if(BUNGALOW_ENABLE_SWIMMING)
@@ -302,6 +316,10 @@ if(BUNGALOW_ENABLE_PYTHON)
         PATTERN "__pycache__" EXCLUDE PATTERN "test" EXCLUDE)
 endif()
 
+if(BUNGALOW_ENABLE_GIT)
+    target_link_libraries(bungalow-client PRIVATE bungalow-git)
+endif()
+
 install(TARGETS bungalow-client RUNTIME DESTINATION .)
 
 # The swimming viewer: one swimming app in a Space window of the UI backend,
@@ -423,12 +441,54 @@ if(BUILD_TESTING)
         add_executable(bungalow-rootlist-test
             bungalow/tests/RootlistTest.cpp
             bungalow/src/Database.cpp
+            bungalow/src/models/SPSession.cpp
+            bungalow/src/playlist/LocalPlaylistService.cpp
+            bungalow/src/playlist/Playlist.cpp
             bungalow/src/playlist/RootlistEvents.cpp
             bungalow/src/playlist/RootlistManager.cpp
-            bungalow/src/playlist/Upsl.cpp)
+            bungalow/src/playlist/Upsl.cpp
+            bungalow/src/service/PlaylistService.cpp
+            bungalow/src/service/SessionCipher.cpp)
         target_include_directories(bungalow-rootlist-test PRIVATE bungalow/include)
-        target_link_libraries(bungalow-rootlist-test PRIVATE SQLite3::SQLite3)
+        target_link_libraries(bungalow-rootlist-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
+        if(WIN32)
+            target_link_libraries(bungalow-rootlist-test PRIVATE crypt32)
+        endif()
         add_test(NAME bungalow-rootlist-test COMMAND bungalow-rootlist-test)
+
+        # The playlist model (changes, diffs, merges), XSPF and git playlist URIs.
+        add_executable(bungalow-playlist-test
+            bungalow/tests/PlaylistTest.cpp
+            bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/Upsl.cpp
+            bungalow/src/playlist/Xspf.cpp
+            bungalow/src/playlist/git/GitPlaylistUri.cpp)
+        target_include_directories(bungalow-playlist-test PRIVATE bungalow/include)
+        target_link_libraries(bungalow-playlist-test PRIVATE nlohmann_json::nlohmann_json EXPAT::EXPAT)
+        add_test(NAME bungalow-playlist-test COMMAND bungalow-playlist-test)
+
+        if(BUNGALOW_ENABLE_GIT)
+            # GitPlaylistService against repositories in a temporary folder.
+            add_executable(bungalow-git-playlist-test
+                bungalow/tests/GitPlaylistTest.cpp
+                bungalow/src/models/SPSession.cpp
+                bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/Upsl.cpp
+                bungalow/src/playlist/Xspf.cpp
+                bungalow/src/playlist/git/GitHubPlaylistService.cpp
+                bungalow/src/playlist/git/GitPlaylistService.cpp
+                bungalow/src/playlist/git/GitPlaylistUri.cpp
+                bungalow/src/service/HttpClient.cpp
+                bungalow/src/service/PlaylistService.cpp
+                bungalow/src/service/SessionCipher.cpp)
+            target_include_directories(bungalow-git-playlist-test PRIVATE bungalow/include)
+            target_link_libraries(bungalow-git-playlist-test PRIVATE
+                bungalow-git nlohmann_json::nlohmann_json EXPAT::EXPAT)
+            if(WIN32)
+                target_link_libraries(bungalow-git-playlist-test PRIVATE crypt32 winhttp)
+            endif()
+            add_test(NAME bungalow-git-playlist-test COMMAND bungalow-git-playlist-test)
+        endif()
 
         file(GLOB BUNGALOW_MODEL_SOURCES CONFIGURE_DEPENDS "bungalow/src/models/*.cpp")
         add_executable(bungalow-music-entity-test
@@ -558,6 +618,8 @@ if(BUILD_TESTING)
             bungalow/src/models/SPSession.cpp
             bungalow/src/plugin/ComServiceAdapter.cpp
             bungalow/src/plugin/PluginManager.cpp
+            bungalow/src/playlist/Playlist.cpp
+            bungalow/src/service/PlaylistService.cpp
             bungalow/src/service/AccountManager.cpp
             bungalow/src/service/MediaService.cpp
             bungalow/src/service/MusicService.cpp
@@ -582,6 +644,8 @@ if(BUILD_TESTING)
                 bungalow/src/plugin/ComServiceAdapter.cpp
                 bungalow/src/plugin/PluginManager.cpp
                 bungalow/src/plugin/PythonHost.cpp
+                bungalow/src/playlist/Playlist.cpp
+                bungalow/src/service/PlaylistService.cpp
                 bungalow/src/service/AccountManager.cpp
                 bungalow/src/service/MediaService.cpp
                 bungalow/src/service/MusicService.cpp

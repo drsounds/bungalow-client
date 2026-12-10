@@ -23,6 +23,10 @@ service::ServiceManager* serviceManager();
 /// playback lookups use. Tasks are dropped once the app is shutting down.
 /// Call it on the UI thread.
 service::Executor catalogueExecutor();
+/// Runs tasks on the thread playlists are synced on (git fetches and pushes,
+/// forks), apart from the catalogues'. Tasks are dropped once the app is
+/// shutting down. Call it on the UI thread.
+service::Executor playlistExecutor();
 /// Runs tasks on the UI thread. The executor may be used from any thread.
 service::Executor uiExecutor();
 

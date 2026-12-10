@@ -5,8 +5,11 @@
 #include "app/library/MusicEntityRepository.h"
 #include "app/youtube/YouTubeSearch.h"
 #include "app/playlist/PlaylistItemRow.h"
-#include "playlist/Upsl.h"
+#include "app/playlist/PlaylistServices.h"
+#include "playlist/RootlistEvents.h"
 #include "playlist/RootlistManager.h"
+#include "playlist/Upsl.h"
+#include "service/PlaylistService.h"
 
 #include "Database.h"
 #include "BungalowApp.h"
@@ -15,6 +18,7 @@
 #include "SPTableElement.h"
 
 #include <algorithm>
+#include <ctime>
 #include <limits>
 #include <map>
 
@@ -92,19 +96,37 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
     return std::make_shared<UnresolvedEntity>(ref, ref);
 }
 
+using service::PlaylistService;
+
+void showError(const std::string& message) {
+    if (auto* app = BungalowApp::current()) app->showError(message);
+}
+
 } // namespace
 
 PlaylistView::PlaylistView(SPElement* parent, Database* db) : MusicBrowseView(parent, db) {
     addPage("tracks", "Playlist", "", {MusicColumn::Number, MusicColumn::Name, MusicColumn::Artists});
     this->tabBar->addToolButton("add", "+");
+    this->tabBar->addToolButton("actions", "\xe2\x80\xa6");  // …
+}
+
+PlaylistView::~PlaylistView() {
+    *m_alive = false;
+}
+
+PlaylistService* PlaylistView::service() const {
+    return playlists::serviceFor(m_uri);
 }
 
 void PlaylistView::onToolButton(const std::string& id) {
+    if (id == "actions") {
+        showActions();
+        return;
+    }
     if (id != "add" || !m_db)
         return;
-    auto* app = BungalowApp::current();
     if (!acceptsDrop()) {
-        if (app) app->showError("Entries can only be added to your own playlists.");
+        showError("Entries can only be added to your own playlists.");
         return;
     }
     const std::string ref = views::edit::playlistEntry(*m_db);
@@ -115,7 +137,7 @@ void PlaylistView::onToolButton(const std::string& id) {
 }
 
 bool PlaylistView::acceptsUri(const std::string& uri) {
-    return playlist::Upsl::isUpsl(uri);
+    return playlists::serviceFor(uri) != nullptr;
 }
 
 void PlaylistView::navigate(const std::string& uri) {
@@ -125,30 +147,67 @@ void PlaylistView::navigate(const std::string& uri) {
             page->table->clearUndoHistory();
     m_uri = uri;
     setTabBaseUri(uri);
+    // Opening a versioned playlist pulls its changes; what is here shows meanwhile.
+    auto* current = service();
+    m_fetching = false;
+    if (current && current->isVersioned()) {
+        try {
+            m_fetching = !current->getPlaylist(uri);
+        } catch (const std::exception&) {
+        }
+    }
     MusicBrowseView::navigate(uri);
+    fetch(true);
+}
+
+void PlaylistView::fetch(bool reportErrors) {
+    auto* current = service();
+    if (!current || !current->isVersioned()) return;
+    std::weak_ptr<bool> alive = m_alive;
+    const std::string uri = m_uri;
+    playlists::syncLater(uri, [this, alive, uri, reportErrors](bool changed, const std::string& error) {
+        const auto living = alive.lock();
+        if (!living || !*living || uri != m_uri) return;
+        const bool wasFetching = m_fetching;
+        m_fetching = false;
+        // A change fired RootlistEvents, which refreshes; a first fetch that
+        // found nothing still has to say so.
+        if (!changed && wasFetching) refresh();
+        if (!error.empty() && reportErrors) showError("The playlist's latest changes could not be fetched: " + error);
+    });
+}
+
+void PlaylistView::send() {
+    std::weak_ptr<bool> alive = m_alive;
+    playlists::syncLater(m_uri, [alive](bool, const std::string& error) {
+        const auto living = alive.lock();
+        if (living && *living && !error.empty())
+            showError("Your change is kept here until it can be sent: " + error);
+    });
 }
 
 void PlaylistView::reload() {
     std::string heading = "Playlist not found";
     std::vector<std::shared_ptr<const MusicEntity>> items;
-    if (const auto upsl = playlist::Upsl::parse(m_uri)) {
-        // The user's own playlists are in the database; anything else is shared.
-        const std::string localName = m_db->getPlaylistName(upsl->playlistId);
-        std::string name = upsl->embedded ? upsl->name : localName;
-        if (upsl->embedded && name.empty()) name = "Untitled playlist";
-        if (!name.empty()) {
-            heading = name;
-            if (localName.empty()) heading += " \xe2\x80\x94 shared by " + upsl->handle;  // —
+    auto* current = service();
+    std::optional<PlaylistService::Playlist> found;
+    if (current) {
+        try {
+            found = current->getPlaylist(m_uri);
+        } catch (const std::exception& e) {
+            showError(std::string("Could not load this playlist: ") + e.what());
         }
-        std::vector<std::string> refs = upsl->refs;
-        if (!upsl->embedded && m_db && !m_db->getPlaylistRefs(upsl->playlistId, refs)) {
-            if (auto* app = BungalowApp::current())
-                app->showError("Could not load this playlist.");
-        }
+    }
+    if (found) {
+        heading = found->name.empty() ? "Untitled playlist" : found->name;
+        if (!current->can(m_uri, PlaylistService::Write))
+            heading += found->owner.empty() ? " (read-only)" : " \xe2\x80\x94 shared by " + found->owner;  // —
         const MusicEntityRepository library(*m_db);
-        for (size_t i = 0; i < refs.size(); ++i)
+        for (size_t i = 0; i < found->items.size(); ++i)
             items.push_back(std::make_shared<PlaylistItemRow>(
-                static_cast<int>(i), entityFor(library, refs[i])));
+                static_cast<int>(i), entityFor(library, found->items[i].uri)));
+    } else if (m_fetching) {
+        heading = "Fetching the playlist\xe2\x80\xa6";
     }
     this->tabBar->getTabs().front()->name = heading;
     m_pages.front()->source->setEntities(items);
@@ -203,90 +262,217 @@ void PlaylistView::onContextMenu(Page& page, int row) {
 }
 
 bool PlaylistView::acceptsDrop() const {
-    const auto upsl = playlist::Upsl::parse(m_uri);
-    return m_db && upsl && playlist::RootlistManager::isLocalPlaylist(*m_db, m_uri);
+    auto* current = service();
+    return m_db && current && current->can(m_uri, PlaylistService::Write) && !m_fetching;
 }
 
 bool PlaylistView::onDropRefs(const std::vector<std::string>& refs, int position) {
-    if (!m_db || !playlist::RootlistManager::insertContentRefs(*m_db, m_uri, refs, position)) {
-        if (auto* app = BungalowApp::current())
-            app->showError("Could not add items to this playlist.");
+    auto* current = service();
+    try {
+        if (!current || !acceptsDrop()) throw std::runtime_error("This playlist isn't yours to change.");
+        current->insertRefs(m_uri, position, refs);
+    } catch (const std::exception& e) {
+        showError(std::string("Could not add items to this playlist: ") + e.what());
         return false;
     }
+    playlist::RootlistEvents::fireChanged();
+    send();
     return true;
 }
 
 std::function<void()> PlaylistView::onDeleteRows(Page& /*page*/, const std::vector<int>& rows) {
-    const auto upsl = playlist::Upsl::parse(m_uri);
-    if (!m_db || !upsl)
-        return {};
+    auto* current = service();
+    if (!current) return {};
     if (!acceptsDrop()) {
-        if (auto* app = BungalowApp::current())
-            app->showError("Entries can only be removed from your own playlists.");
+        showError("Entries can only be removed from your own playlists.");
         return {};
     }
-    std::vector<std::string> before;
-    if (!m_db->getPlaylistRefs(upsl->playlistId, before))
-        return {};
-
-    std::vector<std::string> after;
-    for (int i = 0; i < static_cast<int>(before.size()); ++i)
-        if (!std::binary_search(rows.begin(), rows.end(), i))
-            after.push_back(before[i]);
-    if (after.size() == before.size())
-        return {};
-    if (!m_db->setPlaylistRefs(upsl->playlistId, after)) {
-        if (auto* app = BungalowApp::current())
-            app->showError("Could not remove the entries from this playlist.");
+    std::optional<PlaylistService::Playlist> before;
+    try {
+        before = current->getPlaylist(m_uri);
+        if (!before) return {};
+        const auto changes = playlist::removeRows(rows, static_cast<int>(before->items.size()));
+        if (changes.empty()) return {};
+        current->applyChanges(m_uri, changes, {});
+    } catch (const std::exception& e) {
+        showError(std::string("Could not remove the entries from this playlist: ") + e.what());
         return {};
     }
     refresh();
-    const std::string id = upsl->playlistId;
-    return [this, id, before] {
-        m_db->setPlaylistRefs(id, before);
-        refresh();
+    send();
+    // Undone by a change of its own, which puts the entries back.
+    const std::string uri = m_uri;
+    const auto items = before->items;
+    std::weak_ptr<bool> alive = m_alive;
+    return [this, alive, uri, items] {
+        const auto living = alive.lock();
+        auto* service = playlists::serviceFor(uri);
+        if (!living || !*living || !service) return;
+        try {
+            const auto now = service->getPlaylist(uri);
+            if (!now) return;
+            PlaylistService::Playlist restored = *now;
+            restored.items = items;
+            service->applyChanges(uri, playlist::diff(*now, restored), "Put back removed items");
+        } catch (const std::exception& e) {
+            showError(std::string("The entries could not be put back: ") + e.what());
+            return;
+        }
+        if (uri == m_uri) refresh();
+        playlists::syncLater(uri);
     };
 }
 
 bool PlaylistView::onMoveRows(const std::vector<int>& rows, int position, std::vector<int>& newRows) {
-    const auto upsl = playlist::Upsl::parse(m_uri);
-    if (!m_db || !upsl || !acceptsDrop())
+    auto* current = service();
+    if (!current || !acceptsDrop()) return false;
+    try {
+        current->moveRows(m_uri, rows, position, &newRows);
+    } catch (const std::exception& e) {
+        showError(std::string("Could not reorder this playlist: ") + e.what());
         return false;
-    std::vector<std::string> refs;
-    if (!m_db->getPlaylistRefs(upsl->playlistId, refs))
-        return false;
+    }
+    send();
+    return !newRows.empty();
+}
 
-    std::vector<int> sorted;
-    for (int r : rows)
-        if (r >= 0 && r < static_cast<int>(refs.size()))
-            sorted.push_back(r);
-    std::sort(sorted.begin(), sorted.end());
-    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
-    if (sorted.empty())
-        return false;
+// ── The "…" menu ────────────────────────────────────────────────────────────
 
-    position = std::clamp(position, 0, static_cast<int>(refs.size()));
-    std::vector<std::string> moved, rest;
-    int insertAt = 0;
-    for (int i = 0; i < static_cast<int>(refs.size()); ++i) {
-        if (std::binary_search(sorted.begin(), sorted.end(), i)) {
-            moved.push_back(refs[i]);
-        } else {
-            if (i < position) ++insertAt;
-            rest.push_back(refs[i]);
+void PlaylistView::showActions() {
+    auto* current = service();
+    if (!current || !m_db) return;
+    enum { ID_SUBSCRIBE = 10500, ID_UNSUBSCRIBE, ID_FORK, ID_PROPOSE, ID_FETCH, ID_HISTORY };
+    const bool listed = playlist::RootlistManager::contains(*m_db, m_uri);
+    const auto features = current->getFeatures();
+    platform::MenuItems items;
+    if (!listed) items.push_back({ID_SUBSCRIBE, "Add to your playlists"});
+    if (current->can(m_uri, PlaylistService::Fork) && (features & PlaylistService::Forks))
+        items.push_back({ID_FORK, "Fork (make a copy of your own)"});
+    if ((features & PlaylistService::MergeRequests) && current->can(m_uri, PlaylistService::Write))
+        items.push_back({ID_PROPOSE, "Propose changes to the original..."});
+    if (current->isVersioned()) {
+        items.push_back({ID_FETCH, "Fetch changes"});
+        items.push_back({ID_HISTORY, "History..."});
+    }
+    if (listed) items.push_back({ID_UNSUBSCRIBE, "Remove from your playlists"});
+    if (items.empty()) return;
+    switch (platform::showPopupMenu(items)) {
+    case ID_SUBSCRIBE: {
+        std::string name = "Playlist";
+        try {
+            if (auto found = current->getPlaylist(m_uri); found && !found->name.empty()) name = found->name;
+        } catch (const std::exception&) {
         }
+        playlist::RootlistManager::add(*m_db, m_uri, name, 0);
+        break;
     }
-    rest.insert(rest.begin() + insertAt, moved.begin(), moved.end());
-    for (int i = 0; i < static_cast<int>(moved.size()); ++i)
-        newRows.push_back(insertAt + i);
-    if (rest == refs)
-        return true;
-    if (!m_db->setPlaylistRefs(upsl->playlistId, rest)) {
-        if (auto* app = BungalowApp::current())
-            app->showError("Could not reorder this playlist.");
-        return false;
+    case ID_UNSUBSCRIBE:
+        playlist::RootlistManager::remove(*m_db, m_uri);
+        break;
+    case ID_FORK:
+        fork();
+        break;
+    case ID_PROPOSE:
+        proposeChanges();
+        break;
+    case ID_FETCH:
+        fetch(true);
+        break;
+    case ID_HISTORY:
+        showHistory();
+        break;
+    default:
+        break;
     }
-    return true;
+}
+
+void PlaylistView::fork() {
+    auto* current = service();
+    if (!current) return;
+    std::string name = "Playlist";
+    try {
+        if (auto found = current->getPlaylist(m_uri); found && !found->name.empty()) name = found->name;
+    } catch (const std::exception&) {
+    }
+    const std::string uri = m_uri;
+    auto forkUri = std::make_shared<std::string>();
+    playlists::inBackground([current, uri, forkUri] { *forkUri = current->forkPlaylist(uri); },
+                            [this, name, forkUri, alive = std::weak_ptr<bool>(m_alive)](const std::string& error) {
+        if (!error.empty()) {
+            showError("The playlist could not be forked: " + error);
+            return;
+        }
+        const auto living = alive.lock();
+        if (!living || !*living || !m_db || forkUri->empty()) return;
+        playlist::RootlistManager::add(*m_db, *forkUri, name, 0);
+        if (auto* app = BungalowApp::current()) app->navigate(*forkUri);
+    });
+}
+
+void PlaylistView::proposeChanges() {
+    auto* current = service();
+    if (!current) return;
+    std::vector<platform::FormField> fields(2);
+    fields[0].label = "Title";
+    fields[0].required = true;
+    fields[0].hint = "What the changes are, in a line";
+    fields[1].label = "Description";
+    fields[1].hint = "Why, for the playlist's owner (optional)";
+    if (!platform::showFormDialog("Propose changes", fields)) return;
+    const std::string uri = m_uri;
+    const std::string title = fields[0].value;
+    const std::string body = fields[1].value;
+    auto url = std::make_shared<std::string>();
+    playlists::inBackground([current, uri, title, body, url] { *url = current->requestMerge(uri, title, body); },
+                            [url](const std::string& error) {
+        if (!error.empty()) {
+            showError("The changes could not be proposed: " + error);
+            return;
+        }
+        if (url->rfind("http", 0) == 0) platform::openExternalUrl(*url);
+    });
+}
+
+void PlaylistView::showHistory() {
+    auto* current = service();
+    if (!current) return;
+    std::vector<PlaylistService::PlaylistRevision> revisions;
+    try {
+        revisions = current->getRevisions(m_uri, {}, 100);
+    } catch (const std::exception& e) {
+        showError(std::string("The history could not be read: ") + e.what());
+        return;
+    }
+    if (revisions.empty()) {
+        showError("This playlist has no history yet.");
+        return;
+    }
+    std::vector<std::string> lines;
+    for (const auto& revision : revisions) {
+        char date[32] = "";
+        const std::time_t when = static_cast<std::time_t>(revision.timestamp);
+        if (const std::tm* tm = std::localtime(&when)) std::strftime(date, sizeof date, "%Y-%m-%d %H:%M", tm);
+        std::string line = std::string(date) + "  " + revision.id.substr(0, 7) + "  " + revision.message;
+        if (!revision.author.empty()) line += " (" + revision.author + ")";
+        lines.push_back(std::move(line));
+    }
+    const bool writable = current->can(m_uri, PlaylistService::Write);
+    const int chosen = platform::showChoiceDialog(
+        "History", writable ? "Choose a revision to bring back as it was:" : "The playlist's revisions:", lines);
+    if (!writable || chosen <= 0 || chosen >= static_cast<int>(revisions.size())) return;
+    // Restoring is a revision of its own, so it can be undone the same way.
+    const auto& revision = revisions[chosen];
+    try {
+        const auto now = current->getPlaylist(m_uri);
+        const auto then = current->getSnapshot(m_uri, revision.id);
+        if (!now || !then) throw std::runtime_error("that revision is gone");
+        current->applyChanges(m_uri, playlist::diff(*now, *then), "Restore revision " + revision.id.substr(0, 7));
+    } catch (const std::exception& e) {
+        showError(std::string("The revision could not be restored: ") + e.what());
+        return;
+    }
+    playlist::RootlistEvents::fireChanged();
+    send();
 }
 
 } // namespace app

@@ -2,21 +2,32 @@
 
 #include "app/library/MusicBrowseView.h"
 
+#include <memory>
 #include <string>
 
 class Database;
 
 namespace space {
+namespace service { class PlaylistService; }
+
 namespace app {
 
-/// A federated playlist, musik:federated:user:<handle>:playlist:<uuid>[:<body>]
-/// (RFC-0001). A link with an embedded body shows the playlist it carries;
-/// a hosted link shows the user's own playlist with that id from the
-/// database. Each stored URI is listed as a PlaylistItemRow around the entity
-/// it refers to; rows are playable when that entity is.
+/// Any playlist a PlaylistService hosts: the user's local ones and federated
+/// links (RFC-0001), git repositories (musik:playlist:git:…), a plugin's.
+/// Each item's URI is listed as a PlaylistItemRow around the entity it
+/// refers to; rows are playable when that entity is.
+///
+/// Edits (drops, deletes, reorders) are changes the service records; the
+/// user may make them where the service says they may write. A versioned
+/// playlist is synced when it is opened, which pulls its host's changes, and
+/// after each edit, which pushes the user's. The "…" button offers the rest:
+/// subscribing (adding it to the rootlist), forking, proposing a fork's
+/// changes, fetching and the history, from which an earlier revision can be
+/// restored.
 class PlaylistView : public views::MusicBrowseView {
 public:
     PlaylistView(SPElement* parent, Database* db);
+    ~PlaylistView() override;
 
     bool acceptsUri(const std::string& uri) override;
     void navigate(const std::string& uri) override;
@@ -36,7 +47,20 @@ protected:
     bool confirmsDelete() const override { return false; }
 
 private:
+    service::PlaylistService* service() const;
+    /// Pulls the host's changes (versioned playlists).
+    void fetch(bool reportErrors);
+    /// After the user changed the playlist: pushes it (versioned playlists).
+    void send();
+    void showActions();
+    void fork();
+    void proposeChanges();
+    void showHistory();
+
     std::string m_uri;
+    bool m_fetching = false;   // fetching a playlist not here yet
+    // Whether the view still exists, for work finishing on another thread.
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace app

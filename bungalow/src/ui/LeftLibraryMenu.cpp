@@ -5,7 +5,9 @@
 #include "SPUri.h"
 #include "BungalowApp.h"
 #include "Database.h"
-#include "playlist/RootlistManager.h"
+#include "app/playlist/PlaylistServices.h"
+#include "playlist/RootlistEvents.h"
+#include "service/PlaylistService.h"
 
 #include <limits>
 
@@ -77,7 +79,10 @@ void LeftLibraryMenu::setNodes(const std::vector<navigation::SidebarNode>& nodes
 SPTreeItem* LeftLibraryMenu::playlistItemAt(int y) const {
     SPTreeItem* item = m_tree ? m_tree->itemAtAbsoluteY(y) : nullptr;
     if (!item || !item->isDraggable() || !item->getUri()) return nullptr;
-    return playlist::RootlistManager::playlistId(item->getUri()->getUri()).empty() ? nullptr : item;
+    // A playlist the user may change, wherever it is hosted.
+    const std::string uri = item->getUri()->getUri();
+    auto* service = app::playlists::serviceFor(uri);
+    return service && service->can(uri, service::PlaylistService::Write) ? item : nullptr;
 }
 
 void LeftLibraryMenu::setDropTarget(SPTreeItem* item) {
@@ -118,13 +123,23 @@ bool LeftLibraryMenu::drop(int /*x*/, int y, const SPDragData& data) {
     const std::string uri = item->getUri()->getUri();
 
     auto* app = BungalowApp::current();
-    Database* db = app ? app->getDatabase() : nullptr;
-    if (!db || !playlist::RootlistManager::insertContentRefs(
-            *db, uri, data.uris, std::numeric_limits<int>::max())) {
-        if (app) app->showError("Could not add items to this playlist.");
-        return false;
+    auto* service = app::playlists::serviceFor(uri);
+    std::string error = "Could not add items to this playlist.";
+    if (service && !service->can(uri, service::PlaylistService::Write))
+        error = "This playlist isn't yours to change. Fork it to make a copy of your own.";
+    else if (service) {
+        try {
+            // Appended: a position past the end adds at the end.
+            service->insertRefs(uri, std::numeric_limits<int>::max(), data.uris);
+            playlist::RootlistEvents::fireChanged(); // an open view of it shows them
+            app::playlists::syncLater(uri);
+            return true;
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
     }
-    return true;
+    if (app) app->showError(error);
+    return false;
 }
 
 void LeftLibraryMenu::select(const std::string& uri) {

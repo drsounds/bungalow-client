@@ -35,6 +35,22 @@
 				"pybind11"
 			]
 		},
+		"git": {
+			"description": "libgit2, so playlists can be hosted in git repositories over HTTPS (WinHTTP on Windows) or SSH (BUNGALOW_ENABLE_GIT)",
+			"dependencies": [
+				{
+					"name": "libgit2",
+					"default-features": false,
+					"features": ["pcre", "ssl", "ssh"]
+				},
+				{
+					"name": "libssh2",
+					"default-features": false,
+					"features": ["zlib"],
+					"platform": "windows"
+				}
+			]
+		},
 		"cef": {
 			"description": "Chromium Embedded Framework for local HTML5 app bundles (BUNGALOW_ENABLE_CEF)",
 			"dependencies": [
