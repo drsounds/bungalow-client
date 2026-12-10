@@ -135,6 +135,7 @@ else()
             windows/src/SPPlayerCanvasElement.cpp
             windows/src/SPMusicVisualizerElement.cpp
             windows/src/UiDispatcher.cpp
+            windows/src/WslMopidyHost.cpp
             wxwidgets/app/src/AppView.cpp
             wxwidgets/app/src/LibraryView.cpp
             wxwidgets/app/src/LocalFilesView.cpp
@@ -492,6 +493,25 @@ if(BUILD_TESTING)
             target_link_libraries(bungalow-youtube-test PRIVATE crypt32 winhttp)
         endif()
         add_test(NAME bungalow-youtube-test COMMAND bungalow-youtube-test)
+
+        add_executable(bungalow-mopidy-test
+            bungalow/tests/MopidyTest.cpp
+            bungalow/src/app/mopidy/MopidyMusicService.cpp
+            bungalow/src/app/mopidy/MopidyRpc.cpp
+            bungalow/src/app/mopidy/MopidySearchProvider.cpp
+            bungalow/src/models/SPSession.cpp
+            bungalow/src/service/HttpClient.cpp
+            bungalow/src/service/MediaService.cpp
+            bungalow/src/service/MusicService.cpp
+            bungalow/src/service/ServiceManager.cpp
+            bungalow/src/service/AccountManager.cpp
+            bungalow/src/service/SessionCipher.cpp)
+        target_include_directories(bungalow-mopidy-test PRIVATE bungalow/include space/include)
+        target_link_libraries(bungalow-mopidy-test PRIVATE nlohmann_json::nlohmann_json)
+        if(WIN32)
+            target_link_libraries(bungalow-mopidy-test PRIVATE crypt32 winhttp)
+        endif()
+        add_test(NAME bungalow-mopidy-test COMMAND bungalow-mopidy-test)
 
         add_executable(bungalow-service-test
             bungalow/tests/ServiceTest.cpp

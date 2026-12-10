@@ -32,6 +32,8 @@ public:
         Transport transport; // httpTransport() when empty
         /// The YouTube Data API key, "" for none. Called on the background executor.
         std::function<std::string()> apiKey;
+        /// Whether YouTube is turned on; it lists nothing otherwise. Called on the UI thread.
+        std::function<bool()> enabled;
         service::Executor background = service::inlineExecutor();
         service::Executor ui = service::inlineExecutor();
         /// Runs on the UI thread when a late answer arrived.

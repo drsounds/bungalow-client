@@ -19,5 +19,11 @@ HttpResponse httpGet(const std::string& url, const std::string& userAgent,
                      const std::string& accept, int timeoutSeconds = 15,
                      const std::vector<std::string>& headers = {});
 
+/// Blocking POST of @p body, with the same behaviour as httpGet(). The body is
+/// sent as @p contentType; the response's Accept is @p accept.
+HttpResponse httpPost(const std::string& url, const std::string& body, const std::string& contentType,
+                      const std::string& userAgent, const std::string& accept, int timeoutSeconds = 15,
+                      const std::vector<std::string>& headers = {});
+
 } // namespace service
 } // namespace space

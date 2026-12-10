@@ -5,6 +5,7 @@
 #include "service/Service.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +23,11 @@ namespace service {
 /// including ones that don't derive from Service: a Service is offered for
 /// every interface it implements. Every Service is an AuthAspect, so filter
 /// on isLoggedIn()/login() rather than on the type.
+///
+/// The user chooses which Services are used. A disabled Service stays
+/// registered, but getService() and getServices() pass it over, so nothing
+/// resolves, plays or searches through it; getAllServices() still lists it,
+/// for the settings that turn it on again.
 class ServiceManager : public aspect::BaseAspectManager<Service> {
 public:
     ServiceManager() = default;
@@ -69,17 +75,36 @@ public:
     AccountManager& accounts() { return *m_accounts; }
     const AccountManager& accounts() const { return *m_accounts; }
 
-    /// The first Service exposing capability T, or nullptr.
+    /// Whether the Service with that id is used: what setEnabled() last said,
+    /// else its own isEnabledByDefault(). An id nothing is registered under
+    /// counts as enabled.
+    bool isEnabled(const std::string& id) const;
+    /// Turns the Service with that id on or off. It may be called before the
+    /// Service is registered, and the choice is kept.
+    void setEnabled(const std::string& id, bool enabled);
+
+    /// The first enabled Service exposing capability T, or nullptr.
     template <class T>
     T* getService() const {
         for (Service* s : all())
-            if (T* t = dynamic_cast<T*>(s)) return t;
+            if (T* t = dynamic_cast<T*>(s))
+                if (isEnabled(s->getId())) return t;
         return nullptr;
     }
 
-    /// Every Service exposing capability T, in registration order.
+    /// Every enabled Service exposing capability T, in registration order.
     template <class T>
     std::vector<T*> getServices() const {
+        std::vector<T*> result;
+        for (Service* s : all())
+            if (T* t = dynamic_cast<T*>(s))
+                if (isEnabled(s->getId())) result.push_back(t);
+        return result;
+    }
+
+    /// Every Service exposing capability T, enabled or not.
+    template <class T>
+    std::vector<T*> getAllServices() const {
         std::vector<T*> result;
         for (Service* s : all())
             if (T* t = dynamic_cast<T*>(s)) result.push_back(t);
@@ -88,6 +113,7 @@ public:
 
 private:
     bool m_started = false;
+    std::map<std::string, bool> m_enabled; // the user's choices, by id
     // Shared, so a sign-in finishing after the manager is gone stays safe.
     std::shared_ptr<AccountManager> m_accounts = std::make_shared<AccountManager>();
 };

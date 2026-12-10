@@ -23,6 +23,11 @@ public:
     /// Optional icon shown in service-selection UI; empty for none.
     virtual std::string getIconPath() const { return {}; }
 
+    /// Whether the Service is used until the user says otherwise. A Service
+    /// that needs setting up first, such as one talking to a server of the
+    /// user's own, returns false.
+    virtual bool isEnabledByDefault() const { return true; }
+
     /// Called once, when the Service is registered with the ServiceManager.
     virtual void onCreate() {}
     /// Called by ServiceManager::startAll().
