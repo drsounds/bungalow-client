@@ -353,6 +353,12 @@ endif()
 
 if(WIN32)
     set_target_properties(bungalow-client PROPERTIES WIN32_EXECUTABLE TRUE)
+    # The application icon (assets/ic_launcher.ico).
+    enable_language(RC)
+    target_sources(bungalow-client PRIVATE windows/bungalow-client.rc)
+    set_source_files_properties(windows/bungalow-client.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/ic_launcher.ico")
+    target_include_directories(bungalow-client PRIVATE windows/include)
 endif()
 
 if(BUNGALOW_ENABLE_CEF)

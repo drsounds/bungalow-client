@@ -1,0 +1,4 @@
+#include "AppIcon.h"
+
+// The first icon in the executable is what Explorer shows for it.
+IDI_APP_ICON ICON "../assets/ic_launcher.ico"

@@ -4,6 +4,7 @@
 #include <atlframe.h>
 #include <atltypes.h>
 
+#include "AppIcon.h"
 #include "NativeApplication.h"
 #include "SPElement.h"
 
@@ -12,6 +13,7 @@
 #endif
 
 #include <windowsx.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cwctype>
@@ -29,6 +31,10 @@ constexpr int FileAboutCommandId = 1101;
 constexpr int FileExitCommandId = 1102;
 constexpr int DevelopShowInspectorCommandId = 1201;
 constexpr int DevelopReloadPageCommandId = 1202;
+constexpr int TrayShowCommandId = 1301;
+constexpr int TrayExitCommandId = 1302;
+constexpr UINT TrayCallbackMessage = WM_APP + 1;
+constexpr UINT TrayIconId = 1;
 constexpr int CaptionButtonWidth = 46;
 
 enum class CaptionItem { None, File, Develop, Minimize, Maximize, Close };
@@ -173,6 +179,8 @@ public:
 		AppendMenuW(developMenu, MF_STRING, DevelopShowInspectorCommandId, L"Show &Inspector");
 		AppendMenuW(developMenu, MF_STRING, DevelopReloadPageCommandId, L"&Reload Page");
 		CreateCaptionFonts();
+		SetWindowIcons();
+		AddTrayIcon();
 		return 0;
 	}
 
@@ -385,6 +393,7 @@ public:
 	void OnTimer(UINT_PTR) { app.timer(); }
 
 	void OnDestroy() {
+		RemoveTrayIcon();
 		SetMsgHandled(FALSE);
 		PostQuitMessage(0);
 	}
@@ -396,7 +405,11 @@ public:
 						  MB_OK | MB_ICONINFORMATION);
 			return 0;
 		case FileExitCommandId:
+		case TrayExitCommandId:
 			PostMessage(WM_CLOSE);
+			return 0;
+		case TrayShowCommandId:
+			ShowMainWindow();
 			return 0;
 		case DevelopShowInspectorCommandId:
 			app.showWebInspector();
@@ -433,7 +446,31 @@ public:
 		return 0;
 	}
 
+	// Left or right click on the notification-area icon opens the menu; double-click shows the window.
+	LRESULT OnTrayMessage(UINT, WPARAM wParam, LPARAM lParam, BOOL &) {
+		if (wParam != TrayIconId)
+			return 0;
+		switch (LOWORD(lParam)) {
+		case WM_LBUTTONUP:
+		case WM_RBUTTONUP:
+		case WM_CONTEXTMENU:
+			ShowTrayMenu();
+			break;
+		case WM_LBUTTONDBLCLK:
+			ShowMainWindow();
+			break;
+		}
+		return 0;
+	}
+
+	// Explorer restarted: its notification area is empty again.
+	LRESULT OnTaskbarCreated(UINT, WPARAM, LPARAM, BOOL &) {
+		AddTrayIcon();
+		return 0;
+	}
+
 private:
+	static inline const UINT taskbarCreatedMessage = ::RegisterWindowMessageW(L"TaskbarCreated");
 	HMENU fileMenu = nullptr;
 	HMENU developMenu = nullptr;
 	HFONT titleFont = nullptr;
@@ -445,6 +482,62 @@ private:
 	CaptionItem openMenu = CaptionItem::None;
 	bool trackingMouse = false;
 	bool initializationFailed = false;
+
+	static HICON LoadAppIcon(int size) {
+		return static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr),
+											   MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+											   size, size, LR_SHARED));
+	}
+
+	// Taskbar and Alt+Tab icons; the window has no system-drawn title bar.
+	void SetWindowIcons() {
+		SetIcon(LoadAppIcon(GetSystemMetrics(SM_CXICON)), TRUE);
+		SetIcon(LoadAppIcon(GetSystemMetrics(SM_CXSMICON)), FALSE);
+	}
+
+	void AddTrayIcon() {
+		NOTIFYICONDATAW data{sizeof(data)};
+		data.hWnd = m_hWnd;
+		data.uID = TrayIconId;
+		data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+		data.uCallbackMessage = TrayCallbackMessage;
+		data.hIcon = LoadAppIcon(GetSystemMetrics(SM_CXSMICON));
+		wcscpy_s(data.szTip, L"Bungalow");
+		Shell_NotifyIconW(NIM_ADD, &data);
+	}
+
+	void RemoveTrayIcon() {
+		NOTIFYICONDATAW data{sizeof(data)};
+		data.hWnd = m_hWnd;
+		data.uID = TrayIconId;
+		Shell_NotifyIconW(NIM_DELETE, &data);
+	}
+
+	void ShowMainWindow() {
+		if (IsIconic())
+			ShowWindow(SW_RESTORE);
+		else
+			ShowWindow(SW_SHOW);
+		SetForegroundWindow(m_hWnd);
+	}
+
+	void ShowTrayMenu() {
+		HMENU menu = CreatePopupMenu();
+		if (!menu)
+			return;
+		AppendMenuW(menu, MF_STRING, TrayShowCommandId, L"Show Bungalow");
+		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+		AppendMenuW(menu, MF_STRING, TrayExitCommandId, L"Exit");
+		SetMenuDefaultItem(menu, TrayShowCommandId, FALSE);
+		POINT cursor{};
+		GetCursorPos(&cursor);
+		// Required so the menu closes when the user clicks elsewhere.
+		SetForegroundWindow(m_hWnd);
+		TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
+					   cursor.x, cursor.y, 0, m_hWnd, nullptr);
+		PostMessage(WM_NULL);
+		DestroyMenu(menu);
+	}
 
 	void CreateCaptionFonts() {
 		DestroyCaptionFonts();
