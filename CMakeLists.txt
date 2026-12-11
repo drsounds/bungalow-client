@@ -341,6 +341,9 @@ else()
     target_compile_definitions(bungalow-client PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
 endif()
 
+# The target keeps its name; the executable is bungalow(.exe).
+set_target_properties(bungalow-client PROPERTIES OUTPUT_NAME bungalow)
+
 target_link_libraries(bungalow-client PRIVATE
     space
     ${PLATFORM_LIBRARIES}

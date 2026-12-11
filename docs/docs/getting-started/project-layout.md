@@ -35,7 +35,7 @@ bungalow-client/
 |--------|---------|-------|
 | `elua` | `elua/src` | static C library; turns template text into Lua source |
 | `bungalow-cef` | `windows/src/web/cef` | C++20 static library, only with `BUNGALOW_ENABLE_CEF` |
-| `bungalow-client` | `space/src` + `bungalow/src` + the selected backend | the application |
+| `bungalow-client` (builds `bungalow.exe`) | `space/src` + `bungalow/src` + the selected backend | the application |
 
 Which `bungalow/src` files are compiled depends on the backend. The
 `wxwidgets` and `wtl` builds include the package directories

@@ -8,7 +8,7 @@
             "name": "Debug bungalow-client (WTL)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/ninja/bungalow-client.exe",
+            "program": "${workspaceFolder}/build/ninja/bungalow.exe",
             "args": [],
             "cwd": "${workspaceFolder}/build/ninja",
             "preLaunchTask": "CMake: build"
