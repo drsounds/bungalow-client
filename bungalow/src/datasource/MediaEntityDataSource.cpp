@@ -76,6 +76,8 @@ std::string versionLabel(const service::ResolvedVersion& version) {
 
 const char* const kFallbackServiceIcon = "icons/MusicNote.svg";
 
+bool isLocalFileUri(const std::string& uri) { return uri.rfind("file://", 0) == 0; }
+
 } // namespace
 
 std::vector<SPTableDataSource::Detail> MediaEntityDataSource::getRowDetails(int row) {
@@ -91,7 +93,7 @@ std::vector<SPTableDataSource::Detail> MediaEntityDataSource::getRowDetails(int 
         return details;
     }
     // The row's own file counts as the local version even when the lookup missed it.
-    if (!availability.local && !media->playUri().empty())
+    if (!availability.local && isLocalFileUri(media->playUri()))
         details.push_back({"Local Files  \xC2\xB7  this file", "icons/MusicFile.svg", media->playUri(), ""});
     for (const auto& version : availability.versions)
         details.push_back({versionLabel(version),
@@ -110,7 +112,8 @@ std::vector<std::string> MediaEntityDataSource::getRowBadges(int row) {
     if (!media || !resolver || !requestFor(*media, request)) return badges;
 
     // A row with its own file doesn't ask the services (some are online) until it is opened.
-    if (!media->playUri().empty()) {
+    // Only a file:// URI is a local file; the music-file icon means exactly that.
+    if (isLocalFileUri(media->playUri())) {
         badges.push_back("icons/MusicFile.svg");
         return badges;
     }

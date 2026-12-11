@@ -225,8 +225,11 @@ SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
         look.height = spacer->height();
         look.rule = spacer->rule();
     } else if (const auto track = rowAs<AssembledTrackEntity>(row)) {
-        // Every other line of a block is striped, from its first.
-        look.striped = track->track().number % 2 == 1;
+        // Every other line of a block is striped, counted from the block's first line
+        // (not the track number, which needn't start at 1 or run without gaps).
+        int index = 0;
+        for (int back = row - 1; back >= 0 && rowAs<AssembledTrackEntity>(back); --back) ++index;
+        look.striped = index % 2 == 0;
         look.dimFirst = true;
         look.wrapBand = true;
     } else if (const auto copy = rowAs<VersionTrackEntity>(row)) {
@@ -257,7 +260,7 @@ std::vector<SPTableDataSource::Detail> ReleaseDataSource::getRowDetails(int row)
             continue;
         }
         details.push_back({line(version.track.number, version.track.recording.title),
-                           source.library ? "icons/MusicFile.svg" : "", source.library ? version.track.playUri : "", "",
+                           source.library && version.track.playUri.rfind("file://", 0) == 0 ? "icons/MusicFile.svg" : "", source.library ? version.track.playUri : "", "",
                            source.sourceName, false});
     }
 

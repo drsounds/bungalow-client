@@ -161,7 +161,8 @@ namespace space {
             const int lineH = heightOf(i);
             if (look.kind == SPTableDataSource::RowLook::Spacer) {
                 if (look.rule)
-                    g->fillRectangle(fullX, line + lineH - 2, fullWidth, 2, isDark ? SPColor(255, 255, 255, 30) : SPColor(0, 0, 0, 20));
+                    // Darker than the background in both themes, with room below it before the next block.
+                    g->fillRectangle(fullX, line + lineH - 22, fullWidth, 2, isDark ? SPColor(0, 0, 0, 90) : SPColor(0, 0, 0, 40));
                 rowY += lineH;
                 continue;
             }

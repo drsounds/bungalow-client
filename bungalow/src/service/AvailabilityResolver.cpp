@@ -37,8 +37,29 @@ TrackAvailability AvailabilityResolver::availabilityFor(const PlayRequest& reque
     }
     // An inline executor may already have answered.
     cached = m_cache.find(key);
-    return cached != m_cache.end() ? cached->second : TrackAvailability{};
+    if (cached != m_cache.end()) return cached->second;
+    // After clear(), the last answer stands in until the new one arrives, so rows don't flicker.
+    const auto stale = m_stale.find(key);
+    return stale != m_stale.end() ? stale->second : TrackAvailability{};
 }
+
+namespace {
+
+bool sameAvailability(const TrackAvailability& a, const TrackAvailability& b) {
+    if (a.resolved != b.resolved || a.local != b.local || a.streamServices != b.streamServices ||
+        a.versions.size() != b.versions.size())
+        return false;
+    for (std::size_t i = 0; i < a.versions.size(); ++i) {
+        const ResolvedVersion& x = a.versions[i];
+        const ResolvedVersion& y = b.versions[i];
+        if (x.serviceId != y.serviceId || x.iconPath != y.iconPath || x.title != y.title || x.artist != y.artist ||
+            x.uri != y.uri || x.byIsrc != y.byIsrc || x.local != y.local)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
 
 void AvailabilityResolver::flush() {
     m_flushScheduled = false;
@@ -59,10 +80,16 @@ void AvailabilityResolver::flush() {
 
         ui([this, alive, epoch, results = std::move(results)]() {
             if (alive.expired() || epoch != m_epoch) return; // destroyed, or cleared meanwhile
+            // The new answers merge over what is shown; listeners only hear when something differs.
+            bool changed = false;
             for (const auto& [key, availability] : results) {
+                const auto shown = m_stale.find(key);
+                if (shown == m_stale.end() || !sameAvailability(shown->second, availability)) changed = true;
+                if (shown != m_stale.end()) m_stale.erase(shown);
                 m_cache[key] = availability;
                 m_inFlight.erase(key);
             }
+            if (!changed) return;
             // Iterate a copy: a listener may subscribe or drop its subscription.
             auto listeners = m_listeners;
             for (const auto& weak : listeners)
@@ -124,6 +151,8 @@ AvailabilityResolver::Subscription AvailabilityResolver::subscribe(std::function
 
 void AvailabilityResolver::clear() {
     ++m_epoch;
+    // Keep what was known as a stand-in until each track is probed again.
+    for (auto& entry : m_cache) m_stale[entry.first] = std::move(entry.second);
     m_cache.clear();
     m_inFlight.clear();
     m_pending.clear();

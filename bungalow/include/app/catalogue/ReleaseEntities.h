@@ -162,7 +162,7 @@ public:
     static constexpr int kInset = 136;           ///< room for a cover and its margins
     static constexpr int kHeadingHeight = 36;
     static constexpr int kRowHeight = 18;
-    static constexpr int kBlockGap = 12;         ///< space between blocks, at least
+    static constexpr int kBlockGap = 44;       ///< space between blocks, at least
 
 private:
     void rebuild();

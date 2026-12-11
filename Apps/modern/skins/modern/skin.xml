@@ -37,7 +37,7 @@
             <state mode="light" background="#4fc3e8" />
         </color>
         <color name="row-alt">
-            <state mode="dark" background="#3d3d3d" />
+            <state mode="dark" background="#282828" />
             <state mode="light" background="#f0f0f0" />
         </color>
         <color name="label">

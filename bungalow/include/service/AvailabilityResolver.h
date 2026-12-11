@@ -70,7 +70,9 @@ public:
     /// subscription is alive.
     Subscription subscribe(std::function<void()> listener);
 
-    /// Forget every result, e.g. after the library changed. Probes in flight
+    /// Mark every result out of date, e.g. after the library changed. The old
+    /// answers are still returned until a fresh probe replaces them, and
+    /// subscribers only hear when a fresh answer differs. Probes in flight
     /// are discarded when they arrive.
     void clear();
 
@@ -83,6 +85,7 @@ private:
     Executor m_ui;
 
     std::unordered_map<std::string, TrackAvailability> m_cache;
+    std::unordered_map<std::string, TrackAvailability> m_stale; // answers from before clear(), shown until re-probed
     std::unordered_set<std::string> m_inFlight;
     std::vector<PlayRequest> m_pending;          // asked for since the last flush
     bool m_flushScheduled = false;
