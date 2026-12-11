@@ -21,7 +21,7 @@ namespace space {
 
         // Shows a menu of labels and returns the chosen index, or -1 if dismissed.
         // Set by the platform layer; without it the dropdown can't be opened.
-        static std::function<int(const std::vector<std::string>&)> s_showMenu;
+        static SPACE_DATA std::function<int(const std::vector<std::string>&)> s_showMenu;
 
         explicit SPDropdownElement(SPElement *parent);
 

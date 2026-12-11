@@ -2,10 +2,8 @@
 
 #include <iostream>
 
-#include "WhatsNewView.h"
 #include <regex>
 #include "SPWindowElement.h"
-#include "PlayQueueView.h"
 #include "SPTabBarViewElement.h"
 #include "SPTabBarElement.h"
 #include "SPUri.h"

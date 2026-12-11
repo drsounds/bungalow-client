@@ -39,7 +39,7 @@ namespace space {
 
         /// Set by the platform layer: calls tickAll() once, on the UI thread,
         /// after delayMs.
-        static std::function<void(int delayMs)> s_scheduleTick;
+        static SPACE_DATA std::function<void(int delayMs)> s_scheduleTick;
 
         /// Runs the JS timers of the apps being shown and schedules the next
         /// frame while any is shown.

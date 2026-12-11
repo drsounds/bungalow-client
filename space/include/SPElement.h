@@ -10,6 +10,7 @@
 #define SP_STATE_ACTIVE 2
 
 #include "SPNode.h"
+#include "SpaceExport.h"
 #include "SPFontStyle.h"
 #include <functional>
 #include <memory>
@@ -128,8 +129,8 @@ namespace space {
         string m_hoverLinkUri;
         /// The element whose link the pointer is over, and whether it said
         /// so again during the mouse move being dispatched.
-        static SPElement* s_linkHoverElement;
-        static bool s_linkHoverClaimed;
+        static SPACE_DATA SPElement* s_linkHoverElement;
+        static SPACE_DATA bool s_linkHoverClaimed;
         /// The label to draw instead of the plain inner text, or nullptr.
         virtual SPRichText *getRichText();
         /// Called on a mouse move over a link of this element: shows the hand
@@ -141,7 +142,7 @@ namespace space {
         /// the one under the pointer. Returns true if the event was consumed.
         bool handleRichTextMouse(const string &event, SPMouseEventArgs *e);
         int m_tabIndex = -1;
-        static SPElement *s_focusedElement;
+        static SPACE_DATA SPElement *s_focusedElement;
         /// A key was pressed while this element has the focus. Returns true
         /// if it was handled.
         virtual bool onKeyDown(SPKeyEventArgs &) { return false; }
@@ -208,11 +209,11 @@ namespace space {
         static bool moveFocus(SPElement *root, bool backwards);
 
         /// Set by the application layer to receive XUL load-failure notifications.
-        static std::function<void(const std::string&)> s_xulErrorHandler;
+        static SPACE_DATA std::function<void(const std::string&)> s_xulErrorHandler;
 
         /// Mouse capture: when set, this element receives all mousemove/mouseup
         /// events regardless of pointer position (used for drag operations).
-        static SPElement* s_capturedElement;
+        static SPACE_DATA SPElement* s_capturedElement;
         static void setMouseCapture(SPElement* el) { s_capturedElement = el; }
         static void releaseMouseCapture()          { s_capturedElement = nullptr; }
 
@@ -221,7 +222,7 @@ namespace space {
         /// e.g. to a resize arrow over a splitter. Reset to Arrow before each
         /// mousemove dispatch.
         enum class SPCursorHint { Arrow, ResizeHorizontal, Hand };
-        static SPCursorHint s_cursorHint;
+        static SPACE_DATA SPCursorHint s_cursorHint;
         static void setCursorHint(SPCursorHint hint) { s_cursorHint = hint; }
         static SPCursorHint getCursorHint()          { return s_cursorHint; }
 

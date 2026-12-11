@@ -86,6 +86,25 @@ cmake .
 make
 ```
 
+### Faster rebuilds
+
+Space (`space/`, with `elua/` linked in statically), swimming (`swimming/`) and
+the Windows platform layer (the parts of `windows/` that do not depend on the
+client) are libraries of their own, built once and shared by the client, the
+`swimming` viewer and the tests. On the `win32` and `wtl` backends they are
+DLLs next to the executables (`space.dll`, `swimming-*.dll`,
+`bungalow-win32.dll`): a change in one of them relinks only that DLL, and a
+change in the client leaves them alone. `-DBUNGALOW_SHARED_LIBS=OFF` builds
+them as static libraries instead (always the case on the wxWidgets backend).
+Static data of Space that code outside the DLL uses must be declared with
+`SPACE_DATA` (see `space/include/SpaceExport.h`), or linking fails with an
+unresolved external.
+
+When [ccache](https://ccache.dev) (or sccache) is on the `PATH`, every compile
+goes through it (`-DBUNGALOW_USE_CCACHE=OFF` turns this off). With MSVC the
+debug information is then embedded in the objects (`/Z7`) rather than written
+to a shared PDB, which ccache cannot cache. On Windows: `winget install Ccache.Ccache`.
+
 ### HTML5 apps (Chromium Embedded Framework)
 
 On the WTL backend, `-DBUNGALOW_ENABLE_CEF=ON` (on in the `ninja` preset)
