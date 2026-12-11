@@ -14,6 +14,7 @@
 
 #include "SPDragDrop.h"
 #include <wx/clipbrd.h>
+#include "SPContentPolicy.h"
 #include "SPImage.h"
 #include "SPInputEventArgs.h"
 #include "SPElement.h"
@@ -461,6 +462,24 @@ namespace space
                         this
                     );
                     ctrl->Bind(wxEVT_KEY_DOWN, &WxWidgetsGraphicsContext::OnTextKeyDown, this);
+                    // No pasting peer-to-peer file-sharing links (see SPContentPolicy.h);
+                    // a handler that does not Skip() cancels the paste.
+                    ctrl->Bind(wxEVT_TEXT_PASTE, [](wxClipboardTextEvent& evt) {
+                        std::string text;
+                        if (wxTheClipboard->Open()) {
+                            if (wxTheClipboard->IsSupported(wxDF_UNICODETEXT)) {
+                                wxTextDataObject object;
+                                if (wxTheClipboard->GetData(object)) text = object.GetText().utf8_string();
+                            }
+                            wxTheClipboard->Close();
+                        }
+                        const auto verdict = space::policy::checkIncoming(text);
+                        if (!verdict) {
+                            space::policy::report(verdict.reason);
+                            return;
+                        }
+                        evt.Skip();
+                    });
                 }
                 else
                 {

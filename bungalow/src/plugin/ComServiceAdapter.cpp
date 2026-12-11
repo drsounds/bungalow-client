@@ -3,6 +3,8 @@
 #include "service/MediaService.h"
 #include "service/MusicCatalogueService.h"
 #include "service/MusicService.h"
+#include "service/PlaylistService.h"
+#include "playlist/PlaylistPolicy.h"
 
 #include <nlohmann/json.hpp>
 
@@ -201,6 +203,7 @@ struct Core {
     ComPtr<IMediaService> media;
     ComPtr<IMusicService> music;
     ComPtr<ICatalogueService> catalogue;
+    ComPtr<IPlaylistService> playlists;
     Executor              ui;
     std::string           id;
     std::string           name;
@@ -352,7 +355,7 @@ private:
 class PlainService : public virtual service::Service {};
 
 /// Adds the catalogue capability to the adapter Impl.
-template <class Impl> class WithCatalogue final : public Impl, public service::MusicCatalogueService {
+template <class Impl> class WithCatalogue : public Impl, public service::MusicCatalogueService {
 public:
     explicit WithCatalogue(Core core) : Impl(std::move(core)) {}
 
@@ -415,9 +418,194 @@ private:
     }
 };
 
-/// Impl, as a catalogue too when the plugin's service is one.
+/// Adds the playlist capability to the adapter Impl. The documents cross as
+/// JSON (see IPlaylistService); a failed call throws std::runtime_error with
+/// the plugin's message.
+template <class Impl> class WithPlaylists : public Impl, public service::PlaylistService {
+public:
+    explicit WithPlaylists(Core core) : Impl(std::move(core)) {}
+
+    int matchUri(const std::string& uri) const override {
+        int32_t score = 0;
+        return succeeded(playlists().MatchUri(uri.c_str(), &score)) && score > 0 ? score : 0;
+    }
+
+    Features getFeatures() const override {
+        uint32_t flags = 0;
+        if (failed(playlists().GetFeatures(&flags))) return 0;
+        Features features = 0;
+        if (flags & kPlaylistCreates) features |= CreatesPlaylists;
+        if (flags & kPlaylistVersioned) features |= Versioned;
+        if (flags & kPlaylistForks) features |= Forks;
+        if (flags & kPlaylistMergeRequests) features |= MergeRequests;
+        return features;
+    }
+
+    std::vector<Playlist> getPlaylists() override {
+        const auto json = text("list its playlists", optional, [&](IString** o, IString** e) {
+            return playlists().GetPlaylists(o, e);
+        });
+        std::vector<Playlist> out;
+        if (!json) return out;
+        return read("playlists", [&] {
+            const auto parsed = nlohmann::json::parse(*json);
+            if (!parsed.is_array()) throw std::invalid_argument("not an array");
+            for (const auto& entry : parsed) {
+                out.push_back(playlist::playlistFromJson(entry));
+                playlist::policy::sanitize(out.back());
+            }
+            return out;
+        });
+    }
+
+    std::optional<Playlist> getPlaylist(const std::string& uri) override {
+        const auto json = text("open the playlist", required, [&](IString** o, IString** e) {
+            return playlists().GetPlaylist(uri.c_str(), o, e);
+        });
+        if (!json) return std::nullopt;
+        return read("a playlist", [&] {
+            Playlist found = playlist::playlistFromJson(nlohmann::json::parse(*json));
+            if (found.uri.empty()) found.uri = uri;
+            playlist::policy::sanitize(found);
+            return std::optional<Playlist>(std::move(found));
+        });
+    }
+
+    Permissions getPermissions(const std::string& uri) const override {
+        uint32_t flags = 0;
+        if (failed(playlists().GetPermissions(uri.c_str(), &flags))) return Read;
+        Permissions permissions = 0;
+        if (flags & kPlaylistRead) permissions |= Read;
+        if (flags & kPlaylistWrite) permissions |= Write;
+        if (flags & kPlaylistDelete) permissions |= Delete;
+        if (flags & kPlaylistShare) permissions |= Share;
+        if (flags & kPlaylistFork) permissions |= Fork;
+        return permissions;
+    }
+
+    std::string createPlaylist(const std::string& name) override {
+        playlist::policy::checkName(name);
+        return text("create playlists", required, [&](IString** o, IString** e) {
+            return playlists().CreatePlaylist(name.c_str(), o, e);
+        }).value_or(std::string());
+    }
+
+    void deletePlaylist(const std::string& uri) override {
+        text("delete playlists", required, [&](IString**, IString** e) {
+            return playlists().DeletePlaylist(uri.c_str(), e);
+        });
+    }
+
+    std::string applyChanges(const std::string& uri, const std::vector<PlaylistChange>& changes,
+                             const std::string& message) override {
+        playlist::policy::checkChanges(changes, message);
+        const std::string json = playlist::toJson(changes).dump();
+        return text("change playlists", required, [&](IString** o, IString** e) {
+            return playlists().ApplyChanges(uri.c_str(), json.c_str(), message.c_str(), o, e);
+        }).value_or(std::string());
+    }
+
+    std::string getHead(const std::string& uri) override {
+        return text("tell the revision", optional, [&](IString** o, IString** e) {
+            return playlists().GetHead(uri.c_str(), o, e);
+        }).value_or(std::string());
+    }
+
+    std::vector<PlaylistRevision> getRevisions(const std::string& uri, const std::string& since,
+                                               int limit) override {
+        const auto json = text("tell the history", optional, [&](IString** o, IString** e) {
+            return playlists().GetRevisions(uri.c_str(), since.c_str(), limit, o, e);
+        });
+        if (!json) return {};
+        return read("revisions", [&] { return playlist::revisionsFromJson(nlohmann::json::parse(*json)); });
+    }
+
+    std::optional<Playlist> getSnapshot(const std::string& uri, const std::string& revision) override {
+        bool unsupported = false;
+        const auto json = text("show earlier revisions", optional, [&](IString** o, IString** e) {
+            return playlists().GetSnapshot(uri.c_str(), revision.c_str(), o, e);
+        }, &unsupported);
+        if (unsupported) return PlaylistService::getSnapshot(uri, revision);
+        if (!json) return std::nullopt;
+        return read("a playlist", [&] {
+            Playlist found = playlist::playlistFromJson(nlohmann::json::parse(*json));
+            if (found.uri.empty()) found.uri = uri;
+            playlist::policy::sanitize(found);
+            return std::optional<Playlist>(std::move(found));
+        });
+    }
+
+    std::string receiveRevisions(const std::string& uri, const std::vector<PlaylistRevision>& revisions) override {
+        for (const auto& revision : revisions) playlist::policy::checkChanges(revision.changes, revision.message);
+        const std::string json = playlist::toJson(revisions).dump();
+        return text("take revisions", required, [&](IString** o, IString** e) {
+            return playlists().ReceiveRevisions(uri.c_str(), json.c_str(), o, e);
+        }).value_or(std::string());
+    }
+
+    bool sync(const std::string& uri) override {
+        int32_t changed = 0;
+        text("sync", optional, [&](IString**, IString** e) { return playlists().Sync(uri.c_str(), &changed, e); });
+        return changed != 0;
+    }
+
+    std::string forkPlaylist(const std::string& uri) override {
+        return text("fork playlists", required, [&](IString** o, IString** e) {
+            return playlists().Fork(uri.c_str(), o, e);
+        }).value_or(std::string());
+    }
+
+    std::string requestMerge(const std::string& uri, const std::string& title, const std::string& body) override {
+        return text("propose changes to other playlists", required, [&](IString** o, IString** e) {
+            return playlists().RequestMerge(uri.c_str(), title.c_str(), body.c_str(), o, e);
+        }).value_or(std::string());
+    }
+
+private:
+    /// What kNotImpl means: "can't" (an error), or nothing.
+    enum Unsupported { required, optional };
+
+    IPlaylistService& playlists() const { return *this->m.playlists.get(); }
+
+    /// Runs one call with a string out parameter (and an error one), throwing
+    /// std::runtime_error when it fails. nullopt when it returns kFalse, or
+    /// kNotImpl where that is allowed (then *notImplemented is set).
+    template <class Call>
+    std::optional<std::string> text(const char* what, Unsupported unsupported, Call call,
+                                    bool* notImplemented = nullptr) {
+        ComPtr<IString> out, error;
+        const Result result = call(out.put(), error.put());
+        if (result == kNotImpl) {
+            if (unsupported == required) throw std::runtime_error(this->m.name + " can't " + what);
+            if (notImplemented) *notImplemented = true;
+            return std::nullopt;
+        }
+        if (failed(result)) {
+            const std::string message = toStd(error.get());
+            throw std::runtime_error(message.empty() ? this->m.name + " couldn't " + what : message);
+        }
+        if (result == kFalse || !out) return std::nullopt;
+        return toStd(out.get());
+    }
+
+    /// Converts what the plugin returned, which may be malformed.
+    template <class Convert> auto read(const char* what, Convert convert) -> decltype(convert()) {
+        try {
+            return convert();
+        } catch (const std::exception& e) {
+            throw std::runtime_error(this->m.name + " returned " + what + " that could not be read: " + e.what());
+        }
+    }
+};
+
+/// Impl, as a catalogue and as a playlist service too when the plugin's
+/// service is one.
 template <class Impl> std::unique_ptr<service::Service> adapt(Core core) {
-    if (core.catalogue) return std::make_unique<WithCatalogue<Impl>>(std::move(core));
+    const bool catalogue = static_cast<bool>(core.catalogue);
+    const bool playlists = static_cast<bool>(core.playlists);
+    if (catalogue && playlists) return std::make_unique<WithPlaylists<WithCatalogue<Impl>>>(std::move(core));
+    if (catalogue) return std::make_unique<WithCatalogue<Impl>>(std::move(core));
+    if (playlists) return std::make_unique<WithPlaylists<Impl>>(std::move(core));
     return std::make_unique<Impl>(std::move(core));
 }
 
@@ -434,6 +622,7 @@ std::unique_ptr<service::Service> wrapService(ComPtr<IService> svc, Executor ui)
     core.media = svc.as<IMediaService>();
     core.music = svc.as<IMusicService>();
     core.catalogue = svc.as<ICatalogueService>();
+    core.playlists = svc.as<IPlaylistService>();
     core.ui = std::move(ui);
     core.service = std::move(svc);
 

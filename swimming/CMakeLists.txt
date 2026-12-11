@@ -12,6 +12,10 @@ project(Swimming LANGUAGES C CXX)
 #   swimming-space   SPSwimmingElement, which shows an app in a Space window; an
 #                    interface library whose sources build with the consumer's
 #                    Space headers and flags
+#
+# With SWIMMING_SHARED (set by a parent project, e.g. BUNGALOW_SHARED_LIBS) the
+# three libraries are shared libraries (DLLs exporting all their symbols), so
+# a change elsewhere never rebuilds or relinks them into their consumers.
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(CTest)
@@ -26,7 +30,14 @@ find_package(yoga CONFIG REQUIRED)
 find_package(qjs CONFIG REQUIRED)
 find_package(PNG REQUIRED)
 
-add_library(swimming-core STATIC
+if(SWIMMING_SHARED)
+    set(SWIMMING_LIBRARY_TYPE SHARED)
+    set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+else()
+    set(SWIMMING_LIBRARY_TYPE STATIC)
+endif()
+
+add_library(swimming-core ${SWIMMING_LIBRARY_TYPE}
     src/Engine.cpp
     src/Html.cpp
     src/HtmlDocument.cpp
@@ -43,14 +54,14 @@ add_library(swimming-core STATIC
 target_include_directories(swimming-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(swimming-core PUBLIC nlohmann_json::nlohmann_json PRIVATE yoga::yogacore PNG::PNG)
 
-add_library(swimming-js STATIC
+add_library(swimming-js ${SWIMMING_LIBRARY_TYPE}
     src/QuickJsEngine.cpp
     include/swimming/JsEngine.h
     include/swimming/QuickJsEngine.h)
 target_include_directories(swimming-js PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(swimming-js PRIVATE qjs)
 
-add_library(swimming-bridge STATIC
+add_library(swimming-bridge ${SWIMMING_LIBRARY_TYPE}
     src/Bridge.cpp
     src/Cli.cpp
     src/Loader.cpp

@@ -2,6 +2,7 @@
 // Created by Alexander Forselius on 2025-12-03.
 //
 
+#include "app/playlist/PlaylistServices.h"
 #include "BungalowApp.h"
 #include "app/musicbrainz/MusicBrainzService.h"
 #include "PlayContext.h"
@@ -48,6 +49,33 @@
 #include <sstream>
 #include <wx/stdpaths.h>
 #include <wx/filename.h>
+
+#include "SPTimer.h"
+
+#include <wx/timer.h>
+
+namespace {
+// SPTimer for wxWidgets: a one-shot wxTimer per pending task, which deletes
+// itself once it has run.
+class OneShotTimer : public wxTimer {
+public:
+    explicit OneShotTimer(std::function<void()> task) : m_task(std::move(task)) {}
+    void Notify() override {
+        auto task = std::move(m_task);
+        delete this;
+        task();
+    }
+
+private:
+    std::function<void()> m_task;
+};
+
+void installTimerScheduler() {
+    space::timer::setScheduler([](int delayMs, std::function<void()> task) {
+        (new OneShotTimer(std::move(task)))->StartOnce(delayMs);
+    });
+}
+} // namespace
 
 wxIMPLEMENT_APP(BungalowApp);
 
@@ -104,6 +132,8 @@ bool BungalowApp::OnInit(){
     // Swimming apps' JS timers and repaints
     space::platform::wxwidgets::installSwimmingScheduler();
 #endif
+    // Delayed tasks of the UI, such as the info bar's flash
+    installTimerScheduler();
 
     // Resolve the resources/ directory: it sits next to the executable, or
     // one level up when the binary lives in a build subdirectory.
@@ -139,10 +169,14 @@ bool BungalowApp::OnInit(){
     m_services.startAll();
     m_worker = std::make_unique<space::service::BackgroundWorker>();
     m_catalogueWorker = std::make_unique<space::service::BackgroundWorker>();
+    m_playlistWorker = std::make_unique<space::service::BackgroundWorker>();
     const space::service::Executor ui = [this](std::function<void()> task) {
         CallAfter(std::move(task)); // thread-safe
     };
     m_uiExecutor = ui;
+    // Playlists: the user's local ones and git repositories, before the
+    // plugins so theirs come after.
+    space::app::registerPlaylistServices(m_services, *m_database, m_playlistWorker->executor(), ui);
     // Plugins: libraries beside the application and ones the user installed.
     // Their services join the built-in ones and are started right away.
     m_plugins = std::make_unique<space::plugin::PluginManager>(m_services, ui);
@@ -290,6 +324,7 @@ int BungalowApp::OnExit() {
     m_availability.reset();
     m_worker.reset();
     m_catalogueWorker.reset();
+    m_playlistWorker.reset();
     // Unregisters the plugins' services and unloads their libraries.
     m_plugins.reset();
     m_python.reset();

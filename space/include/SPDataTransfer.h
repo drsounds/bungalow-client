@@ -1,6 +1,8 @@
 #ifndef SPDATATRANSFER_H
 #define SPDATATRANSFER_H
 
+#include "SPContentPolicy.h"
+
 #include <string>
 #include <vector>
 
@@ -30,7 +32,12 @@ struct SPDataTransfer {
         return text;
     }
 
-    /** Reads text of the toText() form: any line ending, blank lines and surrounding blanks dropped. */
+    /**
+     * Reads text of the toText() form: any line ending, blank lines and
+     * surrounding blanks dropped. This is how text from other applications
+     * comes in, so peer-to-peer file-sharing links (magnet:, ed2k:, .torrent
+     * files, ...) are dropped as well, and reported (see SPContentPolicy.h).
+     */
     static SPDataTransfer fromText(const std::string& text) {
         SPDataTransfer data;
         std::string line;
@@ -47,6 +54,7 @@ struct SPDataTransfer {
             else line += c;
         }
         flush();
+        data.uris = policy::filterIncoming(data.uris);
         return data;
     }
 };

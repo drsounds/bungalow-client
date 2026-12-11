@@ -321,6 +321,8 @@ void Database::initialize() {
 
     // Migration: the federated handle a playlist belongs to (ignored if it exists)
     sqlite3_exec(m_db, "ALTER TABLE playlists ADD COLUMN handle TEXT", nullptr, nullptr, nullptr);
+    // Migration: a playlist's description (ignored if it exists)
+    sqlite3_exec(m_db, "ALTER TABLE playlists ADD COLUMN description TEXT", nullptr, nullptr, nullptr);
 
     exec(R"(
         CREATE TABLE IF NOT EXISTS playlist_items (
@@ -688,6 +690,31 @@ std::string Database::getPlaylistName(const std::string& id)
         name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
     sqlite3_finalize(stmt);
     return name;
+}
+
+std::string Database::getPlaylistDescription(const std::string& id)
+{
+    sqlite3_stmt* stmt = nullptr;
+    std::string description;
+    if (sqlite3_prepare_v2(m_db, "SELECT description FROM playlists WHERE id = ?;", -1, &stmt, nullptr) != SQLITE_OK)
+        return description;
+    sqlite3_bind_text(stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        if (const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)))
+            description = text;
+    sqlite3_finalize(stmt);
+    return description;
+}
+
+void Database::setPlaylistDescription(const std::string& id, const std::string& description)
+{
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "UPDATE playlists SET description = ? WHERE id = ?;", -1, &stmt, nullptr) != SQLITE_OK)
+        return;
+    sqlite3_bind_text(stmt, 1, description.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, id.c_str(),          -1, SQLITE_TRANSIENT);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
 }
 
 bool Database::getPlaylistRefs(const std::string& id, std::vector<std::string>& refs)

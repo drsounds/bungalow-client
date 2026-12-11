@@ -2,6 +2,7 @@
 #include <objbase.h>
 
 #include "BungalowApp.h"
+#include "app/playlist/PlaylistServices.h"
 #include "app/musicbrainz/MusicBrainzService.h"
 #include "app/mopidy/MopidyMusicService.h"
 #include "app/catalogue/BrowseCache.h"
@@ -51,6 +52,35 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+
+#include "SPTimer.h"
+
+#include <map>
+
+namespace {
+// SPTimer for Win32: a thread timer per pending task, run by the UI thread's
+// message loop.
+std::map<UINT_PTR, std::function<void()>>& pendingTimers() {
+    static std::map<UINT_PTR, std::function<void()>> pending;
+    return pending;
+}
+
+VOID CALLBACK runTimer(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    auto found = pendingTimers().find(id);
+    if (found == pendingTimers().end()) return;
+    auto task = std::move(found->second);
+    pendingTimers().erase(found);
+    task();
+}
+
+void installTimerScheduler() {
+    space::timer::setScheduler([](int delayMs, std::function<void()> task) {
+        const UINT_PTR id = SetTimer(nullptr, 0, static_cast<UINT>(delayMs), runTimer);
+        if (id) pendingTimers()[id] = std::move(task);
+    });
+}
+} // namespace
 
 BungalowApp* BungalowApp::s_instance = nullptr;
 
@@ -114,6 +144,8 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     // Swimming apps' JS timers and repaints
     space::win::installSwimmingScheduler();
 #endif
+    // Delayed tasks of the UI, such as the info bar's flash
+    installTimerScheduler();
 
     // The resources/ directory sits next to the executable or in an ancestor
     // directory (e.g. the repo root when running from build/ninja).
@@ -164,10 +196,14 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     m_services.startAll();
     m_worker = std::make_unique<space::service::BackgroundWorker>();
     m_catalogueWorker = std::make_unique<space::service::BackgroundWorker>();
+    m_playlistWorker = std::make_unique<space::service::BackgroundWorker>();
     const space::service::Executor ui = [](std::function<void()> task) {
         space::win::postToUi(std::move(task));
     };
     m_uiExecutor = ui;
+    // Playlists: the user's local ones and git repositories, before the
+    // plugins so theirs come after.
+    space::app::registerPlaylistServices(m_services, *m_database, m_playlistWorker->executor(), ui);
     // Plugins: libraries beside the application and ones the user installed.
     // Their services join the built-in ones and are started right away.
     m_plugins = std::make_unique<space::plugin::PluginManager>(m_services, ui);
@@ -294,6 +330,7 @@ void BungalowApp::shutdown() {
     m_availability.reset();
     m_worker.reset();
     m_catalogueWorker.reset();
+    m_playlistWorker.reset();
     // Unregisters the plugins' services and unloads their libraries.
     m_plugins.reset();
     m_python.reset();

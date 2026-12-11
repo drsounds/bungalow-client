@@ -74,14 +74,19 @@ Text bodies can hold links and simple formatting; see
 ## Rendering a URI: the `src` attribute
 
 Setting an element's `src` to a `bungalow:` URI renders the template for that
-route into the element. The catch-all `SpaceView` uses this for every URI no
-other view claims:
+route into the element. `SpaceView` uses this for the template URIs no other
+view claims:
 
 ```
 bungalow:start          → views/start.xml
 bungalow:artist:<isni>  → views/artist.xml
 anything else           → views/error.xml
 ```
+
+`SpaceView` only accepts URIs that have a template (`SPElement::templateFor()`),
+so the window never navigates to `error.xml`. A URI no view accepts is
+reported in the info bar instead. An element whose `src` you set yourself still
+gets `error.xml`.
 
 For a `GET`, the element:
 

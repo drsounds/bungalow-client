@@ -18,8 +18,10 @@ namespace space {
         string SpaceView::getType() {
             return "spaceview";
         }
+        // Only what it has a template for; anything else is for another view,
+        // or for nothing at all, which MainWindow::navigate reports.
         bool SpaceView::acceptsUri(const string& value) {
-            return true; 
+            return !SPElement::templateFor(value).empty();
         }
         void SpaceView::navigate(const string& value) {
             this->setUri(value);

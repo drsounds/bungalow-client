@@ -19,8 +19,44 @@ if(BUNGALOW_ENABLE_PYTHON)
     list(APPEND VCPKG_MANIFEST_FEATURES "python")
 endif()
 
+option(BUNGALOW_ENABLE_GIT "Host playlists in git repositories (libgit2): GitPlaylistService and its per-host subclasses" ON)
+if(BUNGALOW_ENABLE_GIT)
+    list(APPEND VCPKG_MANIFEST_FEATURES "git")
+endif()
+
+# MSVC debug information comes from CMAKE_MSVC_DEBUG_INFORMATION_FORMAT rather
+# than /Zi in the flags, so the compiler cache below can switch it to /Z7.
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
+
 project(BungalowNative LANGUAGES C CXX)
 include(CTest)
+
+# Compiler cache: ccache (or sccache) wraps every compile when one is on the
+# PATH, so a file whose preprocessed source and flags were seen before (another
+# branch, a clean build directory) is taken from the cache.
+option(BUNGALOW_USE_CCACHE "Cache compiler output with ccache or sccache when one is installed" ON)
+if(BUNGALOW_USE_CCACHE)
+    find_program(BUNGALOW_CCACHE_PROGRAM NAMES ccache sccache DOC "Compiler cache used as compiler launcher")
+    if(BUNGALOW_CCACHE_PROGRAM)
+        message(STATUS "Compiler cache: ${BUNGALOW_CCACHE_PROGRAM}")
+        set(CMAKE_C_COMPILER_LAUNCHER "${BUNGALOW_CCACHE_PROGRAM}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${BUNGALOW_CCACHE_PROGRAM}")
+        if(MSVC)
+            # The cache cannot store objects whose debug information goes to
+            # a shared PDB (/Zi): embed it in the objects instead (/Z7). Build
+            # directories configured before CMP0141 still carry /Zi in their
+            # cached flags, so it is taken out here.
+            set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+            foreach(flags_var IN ITEMS
+                    CMAKE_C_FLAGS_DEBUG CMAKE_CXX_FLAGS_DEBUG
+                    CMAKE_C_FLAGS_RELWITHDEBINFO CMAKE_CXX_FLAGS_RELWITHDEBINFO)
+                string(REGEX REPLACE "(^| )/Z[iI7]( |$)" " " ${flags_var} "${${flags_var}}")
+            endforeach()
+        endif()
+    endif()
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,6 +71,30 @@ endif()
 if(NOT BUNGALOW_UI_BACKEND STREQUAL "wxwidgets" AND NOT WIN32)
     message(FATAL_ERROR "The ${BUNGALOW_UI_BACKEND} backend is only supported on Windows")
 endif()
+
+# space, swimming and the Windows platform layer are libraries of their own,
+# each compiled once and linked by the client, the swimming viewer and the
+# tests. As shared libraries (DLLs next to the executables) a change in one of
+# them relinks only that library, and a change in the client never touches
+# them. The wxwidgets backend keeps them static: Space calls back into its
+# player canvas, which lives in the client.
+if(WIN32 AND NOT BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
+    set(BUNGALOW_SHARED_LIBS_DEFAULT ON)
+else()
+    set(BUNGALOW_SHARED_LIBS_DEFAULT OFF)
+endif()
+option(BUNGALOW_SHARED_LIBS "Build space, swimming and the Windows platform layer as shared libraries (DLLs)" ${BUNGALOW_SHARED_LIBS_DEFAULT})
+if(BUNGALOW_SHARED_LIBS AND BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
+    message(FATAL_ERROR "BUNGALOW_SHARED_LIBS is not supported with the wxwidgets backend")
+endif()
+if(BUNGALOW_SHARED_LIBS)
+    set(BUNGALOW_LIBRARY_TYPE SHARED)
+else()
+    set(BUNGALOW_LIBRARY_TYPE STATIC)
+endif()
+set(SWIMMING_SHARED ${BUNGALOW_SHARED_LIBS})
+# Executables and DLLs side by side, where Windows looks for the DLLs.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Lua REQUIRED)
@@ -54,11 +114,22 @@ if(BUNGALOW_ENABLE_PYTHON)
     find_package(pybind11 CONFIG REQUIRED)
 endif()
 
+# Playlists in git repositories. Everything that hosts them links this; the
+# sources compile to nothing without BUNGALOW_GIT.
+if(BUNGALOW_ENABLE_GIT)
+    find_package(libgit2 CONFIG REQUIRED)
+    add_library(bungalow-git INTERFACE)
+    target_compile_definitions(bungalow-git INTERFACE BUNGALOW_GIT)
+    target_link_libraries(bungalow-git INTERFACE libgit2::libgit2package)
+endif()
+
 if(BUNGALOW_ENABLE_SWIMMING)
     add_subdirectory(swimming)
     option(BUNGALOW_BUILD_SWIMMING_VIEWER "Build the swimming viewer, which runs a swimming app in a window of the selected UI backend" ON)
 endif()
 
+# elua stays a static library: it is two C files, and linked into Space it
+# keeps a single copy of Lua in the process.
 add_library(elua STATIC
     elua/src/cstr.c
     elua/src/elua.c)
@@ -67,7 +138,7 @@ target_include_directories(elua PUBLIC
     ${LUA_INCLUDE_DIR})
 target_link_libraries(elua PUBLIC ${LUA_LIBRARIES})
 
-file(GLOB SPACE_SOURCES CONFIGURE_DEPENDS "space/src/*.cpp")
+file(GLOB SPACE_SOURCES CONFIGURE_DEPENDS "space/src/*.cpp" "space/src/*.h")
 if(NOT BUNGALOW_ENABLE_SWIMMING)
     list(FILTER SPACE_SOURCES EXCLUDE REGEX "/SPSwimmingAppElement\\.cpp$")
 endif()
@@ -114,15 +185,27 @@ if(BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
     endif()
 else()
     file(GLOB BACKEND_HEADERS CONFIGURE_DEPENDS "windows/include/*.h")
-    set(BACKEND_SOURCES
-        windows/src/NativeApplication.cpp
+    # The platform layer that does not depend on the client: the bungalow-win32
+    # library below. The rest of windows/ is built into the client.
+    set(WIN32_PLATFORM_SOURCES
         windows/src/Win32DragDrop.cpp
         windows/src/Win32GraphicsContext.cpp)
+    if(BUNGALOW_ENABLE_SWIMMING)
+        list(APPEND WIN32_PLATFORM_SOURCES windows/src/SwimmingScheduler.cpp)
+    endif()
+    set(BACKEND_SOURCES
+        windows/src/NativeApplication.cpp)
     if(BUNGALOW_UI_BACKEND STREQUAL "wtl")
         find_path(WTL_INCLUDE_DIR atlapp.h DOC "Directory containing the WTL headers")
         if(NOT WTL_INCLUDE_DIR)
             message(FATAL_ERROR "WTL was not found. Set WTL_INCLUDE_DIR to its include directory.")
         endif()
+        list(APPEND WIN32_PLATFORM_SOURCES
+            windows/src/WinAudio.cpp
+            windows/src/WinHttpClient.cpp
+            windows/src/SPMusicVisualizerElement.cpp
+            windows/src/UiDispatcher.cpp
+            windows/src/WslMopidyHost.cpp)
         list(APPEND BACKEND_SOURCES
             windows/src/wtl_main.cpp
             windows/src/BungalowApp.cpp
@@ -130,28 +213,24 @@ else()
             windows/src/FaviconCache.cpp
             windows/src/DownloadManager.cpp
             windows/src/PlatformUi.cpp
-            windows/src/WinAudio.cpp
-            windows/src/WinHttpClient.cpp
             windows/src/SPPlayerCanvasElement.cpp
-            windows/src/SPMusicVisualizerElement.cpp
-            windows/src/UiDispatcher.cpp
-            windows/src/WslMopidyHost.cpp
             wxwidgets/app/src/AppView.cpp
             wxwidgets/app/src/LibraryView.cpp
             wxwidgets/app/src/LocalFilesView.cpp
             wxwidgets/app/src/PlayQueueView.cpp
             wxwidgets/app/src/SPAppView.cpp)
-        if(BUNGALOW_ENABLE_SWIMMING)
-            list(APPEND BACKEND_SOURCES windows/src/SwimmingScheduler.cpp)
-        endif()
         file(GLOB WTL_SHARED_HEADERS CONFIGURE_DEPENDS "wxwidgets/app/include/*.h")
         list(APPEND BACKEND_HEADERS ${WTL_SHARED_HEADERS})
     else()
         list(APPEND BACKEND_SOURCES windows/src/main.cpp)
     endif()
-    set(PLATFORM_LIBRARIES winhttp msimg32 comctl32 gdi32 gdiplus user32 ole32 shell32 comdlg32 NanoSVG::nanosvg NanoSVG::nanosvgrast)
+    set(WIN32_PLATFORM_LIBRARIES winhttp msimg32 comctl32 gdi32 gdiplus user32 ole32 shell32 comdlg32 NanoSVG::nanosvg NanoSVG::nanosvgrast)
     if(BUNGALOW_UI_BACKEND STREQUAL "wtl")
-        list(APPEND PLATFORM_LIBRARIES winmm mfplay mfplat mf propsys shell32 ole32 SQLite3::SQLite3)
+        list(APPEND WIN32_PLATFORM_LIBRARIES winmm mfplay mfplat mf propsys)
+    endif()
+    set(PLATFORM_LIBRARIES ${WIN32_PLATFORM_LIBRARIES})
+    if(BUNGALOW_UI_BACKEND STREQUAL "wtl")
+        list(APPEND PLATFORM_LIBRARIES SQLite3::SQLite3)
     endif()
 endif()
 
@@ -178,26 +257,73 @@ if(BUNGALOW_ENABLE_CEF)
         wxwidgets/app/include)
     target_compile_definitions(bungalow-cef PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
     target_link_libraries(bungalow-cef PUBLIC cef::cef PRIVATE nlohmann_json::nlohmann_json SQLite3::SQLite3)
+    if(BUNGALOW_SHARED_LIBS)
+        target_compile_definitions(bungalow-cef PRIVATE SPACE_SHARED) # Space's data comes from its DLL
+    endif()
 endif()
 
 if(BUNGALOW_UI_BACKEND STREQUAL "wxwidgets" AND wxWidgets_USE_FILE)
     include(${wxWidgets_USE_FILE})
 endif()
 
-add_executable(bungalow-client
-    ${SPACE_SOURCES}
-    ${BUNGALOW_SOURCES}
-    ${BACKEND_SOURCES}
-    ${SPACE_HEADERS}
-    ${BUNGALOW_HEADERS}
-    ${BACKEND_HEADERS}
-    space/src/SPPageElement.h)
-
-target_include_directories(bungalow-client PRIVATE
+# Space: the UI toolkit, with swimming's Space element when swimming is on.
+add_library(space ${BUNGALOW_LIBRARY_TYPE} ${SPACE_SOURCES} ${SPACE_HEADERS})
+target_include_directories(space PUBLIC
+    space/include
     ${LUA_INCLUDE_DIR}
     ${PNG_INCLUDE_DIRS}
+    ${EXPAT_INCLUDE_DIRS})
+target_link_libraries(space
+    PUBLIC nlohmann_json::nlohmann_json
+    PRIVATE PNG::PNG EXPAT::EXPAT elua ${LUA_LIBRARIES})
+if(WIN32)
+    target_compile_definitions(space PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
+    target_link_libraries(space PRIVATE ${WIN32_PLATFORM_LIBRARIES})
+endif()
+if(BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
+    # SPNowPlayingBarElement embeds the wxwidgets player canvas, which the
+    # client defines (so Space is a static library here).
+    target_include_directories(space PRIVATE wxwidgets/include wxwidgets/app/include ${wxWidgets_INCLUDE_DIRS})
+    target_compile_definitions(space PRIVATE BUNGALOW_ENABLE_PLAYER_CANVAS)
+endif()
+if(BUNGALOW_ENABLE_SWIMMING)
+    # swimming-space's sources build with Space's headers and flags, into Space.
+    target_link_libraries(space PRIVATE swimming-space PUBLIC swimming-bridge)
+    target_include_directories(space PUBLIC swimming/space/include)
+endif()
+if(BUNGALOW_SHARED_LIBS)
+    set_target_properties(space PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    target_compile_definitions(space PUBLIC SPACE_SHARED PRIVATE SPACE_BUILDING)
+    install(TARGETS space RUNTIME DESTINATION . LIBRARY DESTINATION .)
+endif()
+
+# The Windows platform layer: GDI+ graphics context, drag and drop, and with
+# wtl the WinHTTP client, Media Foundation audio, UI dispatcher, WSL Mopidy
+# host and music visualizer.
+if(NOT BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
+    add_library(bungalow-win32 ${BUNGALOW_LIBRARY_TYPE} ${WIN32_PLATFORM_SOURCES})
+    target_include_directories(bungalow-win32 PUBLIC windows/include)
+    target_compile_definitions(bungalow-win32 PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
+    target_link_libraries(bungalow-win32 PUBLIC space PRIVATE ${WIN32_PLATFORM_LIBRARIES})
+    if(BUNGALOW_SHARED_LIBS)
+        set_target_properties(bungalow-win32 PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+        install(TARGETS bungalow-win32 RUNTIME DESTINATION .)
+    endif()
+endif()
+
+if(BUNGALOW_SHARED_LIBS AND BUNGALOW_ENABLE_SWIMMING)
+    install(TARGETS swimming-core swimming-js swimming-bridge RUNTIME DESTINATION .)
+endif()
+
+add_executable(bungalow-client
+    ${BUNGALOW_SOURCES}
+    ${BACKEND_SOURCES}
+    ${BUNGALOW_HEADERS}
+    ${BACKEND_HEADERS})
+
+target_include_directories(bungalow-client PRIVATE
+    ${PNG_INCLUDE_DIRS}
     ${EXPAT_INCLUDE_DIRS}
-    space/include
     bungalow/include)
 
 if(BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
@@ -216,12 +342,14 @@ else()
 endif()
 
 target_link_libraries(bungalow-client PRIVATE
+    space
     ${PLATFORM_LIBRARIES}
     nlohmann_json::nlohmann_json
     PNG::PNG
-    EXPAT::EXPAT
-    ${LUA_LIBRARIES}
-    elua)
+    EXPAT::EXPAT)
+if(TARGET bungalow-win32)
+    target_link_libraries(bungalow-client PRIVATE bungalow-win32)
+endif()
 
 if(WIN32)
     set_target_properties(bungalow-client PROPERTIES WIN32_EXECUTABLE TRUE)
@@ -240,7 +368,6 @@ endif()
 
 if(BUNGALOW_ENABLE_SWIMMING)
     target_compile_definitions(bungalow-client PRIVATE BUNGALOW_SWIMMING)
-    target_link_libraries(bungalow-client PRIVATE swimming-space)
 endif()
 
 # Python plugins: the interpreter is linked in, its standard library is copied
@@ -302,11 +429,15 @@ if(BUNGALOW_ENABLE_PYTHON)
         PATTERN "__pycache__" EXCLUDE PATTERN "test" EXCLUDE)
 endif()
 
+if(BUNGALOW_ENABLE_GIT)
+    target_link_libraries(bungalow-client PRIVATE bungalow-git)
+endif()
+
 install(TARGETS bungalow-client RUNTIME DESTINATION .)
 
 # The swimming viewer: one swimming app in a Space window of the UI backend,
-# or one frame rendered to a PNG with --out. Space is built without the
-# client, so it gets its own copy of the Space sources.
+# or one frame rendered to a PNG with --out, on the same Space library as the
+# client.
 if(BUNGALOW_ENABLE_SWIMMING AND BUNGALOW_BUILD_SWIMMING_VIEWER)
     if(BUNGALOW_UI_BACKEND STREQUAL "wxwidgets")
         add_executable(swimming-viewer
@@ -315,30 +446,18 @@ if(BUNGALOW_ENABLE_SWIMMING AND BUNGALOW_BUILD_SWIMMING_VIEWER)
             wxwidgets/src/WxWidgetsGraphicsContext.cpp)
         target_include_directories(swimming-viewer PRIVATE wxwidgets/include ${wxWidgets_INCLUDE_DIRS})
         target_link_libraries(swimming-viewer PRIVATE ${wxWidgets_LIBRARIES})
+        # The Space library of this backend embeds the client's player canvas,
+        # so the viewer builds its own copy of Space without it.
+        target_sources(swimming-viewer PRIVATE ${SPACE_SOURCES} ${SPACE_HEADERS})
+        target_include_directories(swimming-viewer PRIVATE
+            ${LUA_INCLUDE_DIR} ${PNG_INCLUDE_DIRS} ${EXPAT_INCLUDE_DIRS} space/include)
+        target_link_libraries(swimming-viewer PRIVATE
+            swimming-space nlohmann_json::nlohmann_json PNG::PNG EXPAT::EXPAT ${LUA_LIBRARIES} elua)
     else()
-        add_executable(swimming-viewer
-            windows/swimming/main.cpp
-            windows/src/SwimmingScheduler.cpp
-            windows/src/Win32DragDrop.cpp
-            windows/src/Win32GraphicsContext.cpp)
-        target_include_directories(swimming-viewer PRIVATE windows/include)
+        add_executable(swimming-viewer windows/swimming/main.cpp)
         target_compile_definitions(swimming-viewer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
-        target_link_libraries(swimming-viewer PRIVATE winhttp msimg32 comctl32 gdi32 gdiplus user32 ole32 shell32 comdlg32 NanoSVG::nanosvg NanoSVG::nanosvgrast)
+        target_link_libraries(swimming-viewer PRIVATE bungalow-win32 space user32 gdi32 gdiplus ole32 comctl32)
     endif()
-    target_sources(swimming-viewer PRIVATE ${SPACE_SOURCES} ${SPACE_HEADERS})
-    target_include_directories(swimming-viewer PRIVATE
-        ${LUA_INCLUDE_DIR}
-        ${PNG_INCLUDE_DIRS}
-        ${EXPAT_INCLUDE_DIRS}
-        space/include
-        bungalow/include) # for headers some Space sources include, as in the win32 backend
-    target_link_libraries(swimming-viewer PRIVATE
-        swimming-space
-        nlohmann_json::nlohmann_json
-        PNG::PNG
-        EXPAT::EXPAT
-        ${LUA_LIBRARIES}
-        elua)
     set_target_properties(swimming-viewer PROPERTIES OUTPUT_NAME swimming)
     install(TARGETS swimming-viewer RUNTIME DESTINATION .)
 endif()
@@ -382,6 +501,13 @@ if(BUILD_TESTING)
     target_include_directories(bungalow-string-test PRIVATE space/include)
     add_test(NAME bungalow-string-test COMMAND bungalow-string-test)
 
+    # What may come in (no peer-to-peer file-sharing links) and go out (no files).
+    add_executable(bungalow-content-policy-test
+        space/tests/SPContentPolicyTest.cpp
+        space/src/SPContentPolicy.cpp)
+    target_include_directories(bungalow-content-policy-test PRIVATE space/include)
+    add_test(NAME bungalow-content-policy-test COMMAND bungalow-content-policy-test)
+
     add_executable(bungalow-xml-parser-test
         space/tests/SPXmlParserTest.cpp
         space/src/SPXmlParser.cpp)
@@ -403,7 +529,8 @@ if(BUILD_TESTING)
 
     add_executable(bungalow-search-grouping-test
         bungalow/tests/SearchGroupingTest.cpp
-        bungalow/src/search/SearchGrouping.cpp)
+        bungalow/src/search/SearchGrouping.cpp
+        space/src/SPContentPolicy.cpp)
     target_include_directories(bungalow-search-grouping-test PRIVATE bungalow/include space/include)
     add_test(NAME bungalow-search-grouping-test COMMAND bungalow-search-grouping-test)
 
@@ -423,12 +550,84 @@ if(BUILD_TESTING)
         add_executable(bungalow-rootlist-test
             bungalow/tests/RootlistTest.cpp
             bungalow/src/Database.cpp
+            bungalow/src/models/SPSession.cpp
+            bungalow/src/playlist/LocalPlaylistService.cpp
+            bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/PlaylistPolicy.cpp
+            space/src/SPContentPolicy.cpp
             bungalow/src/playlist/RootlistEvents.cpp
             bungalow/src/playlist/RootlistManager.cpp
-            bungalow/src/playlist/Upsl.cpp)
-        target_include_directories(bungalow-rootlist-test PRIVATE bungalow/include)
-        target_link_libraries(bungalow-rootlist-test PRIVATE SQLite3::SQLite3)
+            bungalow/src/playlist/Upsl.cpp
+            bungalow/src/service/PlaylistService.cpp
+            bungalow/src/service/SessionCipher.cpp)
+        target_include_directories(bungalow-rootlist-test PRIVATE bungalow/include space/include)
+        target_link_libraries(bungalow-rootlist-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
+        if(WIN32)
+            target_link_libraries(bungalow-rootlist-test PRIVATE crypt32)
+        endif()
         add_test(NAME bungalow-rootlist-test COMMAND bungalow-rootlist-test)
+
+        # The playlist model (changes, diffs, merges), XSPF and git playlist URIs.
+        add_executable(bungalow-playlist-test
+            bungalow/tests/PlaylistTest.cpp
+            bungalow/src/playlist/MusikRef.cpp
+            bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/PlaylistPolicy.cpp
+            space/src/SPContentPolicy.cpp
+            bungalow/src/playlist/Upsl.cpp
+            bungalow/src/playlist/Xspf.cpp
+            bungalow/src/playlist/git/GitPlaylistUri.cpp)
+        target_include_directories(bungalow-playlist-test PRIVATE bungalow/include space/include)
+        target_link_libraries(bungalow-playlist-test PRIVATE nlohmann_json::nlohmann_json EXPAT::EXPAT)
+        add_test(NAME bungalow-playlist-test COMMAND bungalow-playlist-test)
+
+        if(BUNGALOW_ENABLE_GIT)
+            # GitPlaylistService against repositories in a temporary folder.
+            add_executable(bungalow-git-playlist-test
+                bungalow/tests/GitPlaylistTest.cpp
+                bungalow/src/models/SPSession.cpp
+                bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/PlaylistPolicy.cpp
+                space/src/SPContentPolicy.cpp
+                bungalow/src/playlist/Upsl.cpp
+                bungalow/src/playlist/Xspf.cpp
+                bungalow/src/playlist/git/GitHubPlaylistService.cpp
+                bungalow/src/playlist/git/GitPlaylistService.cpp
+                bungalow/src/playlist/git/GitPlaylistUri.cpp
+                bungalow/src/service/HttpClient.cpp
+                bungalow/src/service/PlaylistService.cpp
+                bungalow/src/service/SessionCipher.cpp)
+            target_include_directories(bungalow-git-playlist-test PRIVATE bungalow/include space/include)
+            target_link_libraries(bungalow-git-playlist-test PRIVATE
+                bungalow-git nlohmann_json::nlohmann_json EXPAT::EXPAT)
+            if(WIN32)
+                target_link_libraries(bungalow-git-playlist-test PRIVATE crypt32 winhttp)
+            endif()
+            add_test(NAME bungalow-git-playlist-test COMMAND bungalow-git-playlist-test)
+
+            # RadiclePlaylistService against a stand-in Radicle network (real git).
+            add_executable(bungalow-radicle-playlist-test
+                bungalow/tests/RadiclePlaylistTest.cpp
+                bungalow/src/models/SPSession.cpp
+                bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/PlaylistPolicy.cpp
+                space/src/SPContentPolicy.cpp
+                bungalow/src/playlist/Upsl.cpp
+                bungalow/src/playlist/Xspf.cpp
+                bungalow/src/playlist/git/GitPlaylistService.cpp
+                bungalow/src/playlist/git/GitPlaylistUri.cpp
+                bungalow/src/playlist/git/RadiclePlaylistService.cpp
+                bungalow/src/service/PlaylistService.cpp
+                bungalow/src/service/Process.cpp
+                bungalow/src/service/SessionCipher.cpp)
+            target_include_directories(bungalow-radicle-playlist-test PRIVATE bungalow/include space/include)
+            target_link_libraries(bungalow-radicle-playlist-test PRIVATE
+                bungalow-git nlohmann_json::nlohmann_json EXPAT::EXPAT)
+            if(WIN32)
+                target_link_libraries(bungalow-radicle-playlist-test PRIVATE crypt32)
+            endif()
+            add_test(NAME bungalow-radicle-playlist-test COMMAND bungalow-radicle-playlist-test)
+        endif()
 
         file(GLOB BUNGALOW_MODEL_SOURCES CONFIGURE_DEPENDS "bungalow/src/models/*.cpp")
         add_executable(bungalow-music-entity-test
@@ -558,12 +757,16 @@ if(BUILD_TESTING)
             bungalow/src/models/SPSession.cpp
             bungalow/src/plugin/ComServiceAdapter.cpp
             bungalow/src/plugin/PluginManager.cpp
+            bungalow/src/playlist/Playlist.cpp
+            bungalow/src/playlist/PlaylistPolicy.cpp
+            space/src/SPContentPolicy.cpp
+            bungalow/src/service/PlaylistService.cpp
             bungalow/src/service/AccountManager.cpp
             bungalow/src/service/MediaService.cpp
             bungalow/src/service/MusicService.cpp
             bungalow/src/service/ServiceManager.cpp
             bungalow/src/service/SessionCipher.cpp)
-        target_include_directories(bungalow-plugin-test PRIVATE bungalow/include)
+        target_include_directories(bungalow-plugin-test PRIVATE bungalow/include space/include)
         target_compile_definitions(bungalow-plugin-test PRIVATE
             BUNGALOW_TEST_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-plugin>"
             BUNGALOW_TEST_CATALOGUE_PLUGIN_DIR="$<TARGET_FILE_DIR:bungalow-sample-catalogue-plugin>")
@@ -582,12 +785,16 @@ if(BUILD_TESTING)
                 bungalow/src/plugin/ComServiceAdapter.cpp
                 bungalow/src/plugin/PluginManager.cpp
                 bungalow/src/plugin/PythonHost.cpp
+                bungalow/src/playlist/Playlist.cpp
+                bungalow/src/playlist/PlaylistPolicy.cpp
+                space/src/SPContentPolicy.cpp
+                bungalow/src/service/PlaylistService.cpp
                 bungalow/src/service/AccountManager.cpp
                 bungalow/src/service/MediaService.cpp
                 bungalow/src/service/MusicService.cpp
                 bungalow/src/service/ServiceManager.cpp
                 bungalow/src/service/SessionCipher.cpp)
-            target_include_directories(bungalow-python-plugin-test PRIVATE bungalow/include)
+            target_include_directories(bungalow-python-plugin-test PRIVATE bungalow/include space/include)
             target_compile_definitions(bungalow-python-plugin-test PRIVATE
                 BUNGALOW_TEST_PYTHON_HOME="${CMAKE_BINARY_DIR}/python"
                 BUNGALOW_TEST_PYTHON_PLUGIN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/bungalow/examples/plugin")

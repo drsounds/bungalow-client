@@ -27,6 +27,7 @@ namespace Gdiplus
 #include <nanosvg/nanosvg.h>
 #include <nanosvg/nanosvgrast.h>
 
+#include "SPContentPolicy.h"
 #include "SPElement.h"
 #include "SPImage.h"
 #include "SPInputElement.h"
@@ -59,9 +60,43 @@ namespace space
             return result;
         }
 
+        // The clipboard's text, if it holds any.
+        string clipboardText(HWND owner)
+        {
+            string text;
+            if (!OpenClipboard(owner))
+                return text;
+            if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
+            {
+                if (const auto *wide = static_cast<const wchar_t *>(GlobalLock(data)))
+                {
+                    text = toUtf8(wide);
+                    GlobalUnlock(data);
+                }
+            }
+            CloseClipboard();
+            return text;
+        }
+
+        // Whether a paste into a text field may go ahead: not when the clipboard
+        // holds a peer-to-peer file-sharing link (see SPContentPolicy.h).
+        bool mayPaste(HWND edit)
+        {
+            const auto verdict = policy::checkIncoming(clipboardText(edit));
+            if (!verdict)
+                policy::report(verdict.reason);
+            return verdict.allowed();
+        }
+
         LRESULT CALLBACK inputEditProcedure(HWND edit, UINT message, WPARAM wParam, LPARAM lParam,
                                              UINT_PTR, DWORD_PTR refData)
         {
+            // Ctrl+V, Shift+Insert and the context menu's Paste.
+            const bool pasting = message == WM_PASTE ||
+                                 (message == WM_CHAR && wParam == 0x16) ||
+                                 (message == WM_KEYDOWN && wParam == VK_INSERT && (GetKeyState(VK_SHIFT) & 0x8000));
+            if (pasting && !mayPaste(edit))
+                return 0;
             if (message == WM_KEYDOWN && wParam == VK_RETURN)
             {
                 auto *element = reinterpret_cast<SPInputElement *>(refData);

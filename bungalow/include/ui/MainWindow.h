@@ -3,6 +3,7 @@
 #include "SPVBoxElement.h"
 
 #include "SPMessageType.h"
+#include "SPInfoBarElement.h"
 
 #include "libspace.h"
 
@@ -11,7 +12,6 @@
 namespace space {
     class SPViewStackElement;
     class SPTreeViewElement;
-    class SPInfoElement;
     class SPTextElement;
     class SPEventArgs;
     class SPAppFooterElement;
@@ -40,7 +40,7 @@ namespace space {
             SPInputElement *addressElement = nullptr;
             SPViewStackElement *viewStack = nullptr;
             SPTreeViewElement *treeView = nullptr;
-            SPInfoElement *infoElement;
+            SPInfoBarElement *infoBar = nullptr;
             SPAppFooterElement *footer;
             SPAppHeaderElement *header;
             SPHBoxElement *body;
@@ -92,6 +92,9 @@ namespace space {
             concepts::ConceptManager& getConceptManager() { return *m_concepts; }
 
             void showMessage(SPMessageType msgType, string msg);
+            /// Shows a notice in the info bar between the header and the body.
+            void showMessage(SPInfoBarStatus status, const string& msg);
+            SPInfoBarElement* getInfoBar() { return infoBar; }
             void setFullWidthAddressBar(bool fullWidth);
             // Shows or hides the play queue panel (and its splitter).
             void setPlayQueueVisible(bool visible);

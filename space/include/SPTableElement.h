@@ -187,7 +187,7 @@ class SPTableElement : public SPElement, public SPDropTarget
         };
         std::vector<Deletion> m_history;
         static constexpr size_t kMaxHistory = 100;
-        static SPTableElement *s_keyTarget;
+        static SPACE_DATA SPTableElement *s_keyTarget;
         int m_firstRowY  = 0;  // screen y of first data row (set during paint)
         std::set<int> m_expanded;  // rows whose area is open
         std::map<string, std::unique_ptr<SPImage>> m_icons; // by path; null when it failed to load

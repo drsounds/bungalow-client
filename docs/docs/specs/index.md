@@ -7,7 +7,7 @@ slug: /specs/
 
 # Specifications
 
-Two RFCs define how Bungalow **names music** and how it **shares playlists**
+These RFCs define how Bungalow **names music** and how it **shares playlists**
 without a central service. Both are wire formats only: they define what a URI
 looks like and how to read it. How an app shows or plays the result is left to
 each implementation.
@@ -16,6 +16,7 @@ each implementation.
 |-----|--------|---------|
 | [RFC-0001: Universal Playlist Sharing Link (UPSL)](./rfc-0001-universal-playlist-sharing.md) | Accepted, v1 frozen | `musik:federated:` playlist links, federation, signing |
 | [RFC-0002: The `musik:` URI scheme](./rfc-0002-musik-uri-scheme.md) | Provisional | service-independent names for recordings, works, releases, artists, genres and moods |
+| [RFC-0003: Playlists in git repositories](./rfc-0003-git-playlists.md) | Draft | `musik:playlist:git:` URIs, and a playlist as `playlist.xspf` in a repository, with forks and merges |
 
 RFC-0002 is the building block: a UPSL playlist is an ordered list of `musik:`
 URIs.

@@ -2,6 +2,7 @@
 #define SP_APPLICATION_CONTEXT_H
 
 #include "SPObservable.h"
+#include "SpaceExport.h"
 
 #include <string>
 
@@ -36,7 +37,7 @@ namespace space {
         }
 
     private:
-        inline static SPApplicationContext* currentContext = nullptr;
+        static SPACE_DATA SPApplicationContext* currentContext; // SPApplicationContext.cpp
     };
 }
 

@@ -8,6 +8,7 @@
 #include "web/BookmarkManager.h"
 #include "web/SiteUri.h"
 #include "playlist/Upsl.h"
+#include "playlist/git/GitPlaylistUri.h"
 
 #include "BungalowApp.h"
 #include "SPInputElement.h"
@@ -15,7 +16,8 @@
 #include "SPWindowElement.h"
 #include "SPSplitterElement.h"
 #include "SPNavigateEventArgs.h"
-#include "SPInfoElement.h"
+#include "SPContentPolicy.h"
+#include "SPInfoBarElement.h"
 #include "SPTreeItem.h"
 #include "SPViewStackElement.h"
 #include "SPTextElement.h"
@@ -46,21 +48,30 @@ namespace ui {
     }
 
     void MainWindow::hideMessage() {
-        this->infoElement->hide();
-        this->infoElement->invalidate();
+        if (infoBar) infoBar->hide();
     }
 
     void MainWindow::showMessage(SPMessageType msgType, string msg) {
-        this->infoElement->show(msgType, msg);
+        SPInfoBarStatus status = SPInfoBarStatus::Info;
+        if (msgType == Warning) status = SPInfoBarStatus::Warning;
+        else if (msgType == Error) status = SPInfoBarStatus::Error;
+        showMessage(status, msg);
+    }
+
+    void MainWindow::showMessage(SPInfoBarStatus status, const string& msg) {
+        if (infoBar) infoBar->show(status, msg);
     }
 
     // ── Helper: normalize alternative URI scheme prefixes ────────────────────
     // space:, bungalow:, and musik: are all aliases for the bungalow: scheme,
-    // except federated playlist links, which are canonically musik:federated:
-    // (RFC-0001) whichever spelling they came in.
+    // except federated and git playlist links, which are canonically musik:
+    // (musik:federated:, RFC-0001; musik:playlist:git:) whichever spelling
+    // they came in.
     static string normalizeScheme(const string& uri) {
         if (playlist::Upsl::isUpsl(uri))
             return playlist::Upsl::canonicalUri(uri);
+        if (playlist::GitPlaylistUri::isGitPlaylistUri(uri))
+            return playlist::GitPlaylistUri::canonicalUri(uri);
         static const pair<const char*, const char*> kAliases[] = {
             { "space:",    "bungalow:" },
             { "bungalow:", "bungalow:" },
@@ -76,6 +87,20 @@ namespace ui {
     }
 
     // ── Helper: returns true if the string starts with a known bungalow scheme ─
+    // "scheme:rest" with no whitespace: a URI, not words to search for.
+    // "Song: Remix" is a search, "foo:bar" a URI.
+    static bool looksLikeUri(const string& text) {
+        if (text.empty() || !isalpha(static_cast<unsigned char>(text[0]))) return false;
+        size_t i = 1;
+        while (i < text.size() && (isalnum(static_cast<unsigned char>(text[i]))
+                                   || text[i] == '+' || text[i] == '-' || text[i] == '.'))
+            ++i;
+        if (i >= text.size() - 1 || text[i] != ':') return false;
+        for (unsigned char c : text)
+            if (isspace(c)) return false;
+        return true;
+    }
+
     static bool hasBungalowScheme(const string& uri) {
         return uri.rfind("bungalow:", 0) == 0
             || uri.rfind("space:",    0) == 0
@@ -188,12 +213,23 @@ namespace ui {
 
     void MainWindow::navigate(const string& uri) const
     {
+        // Typed, pasted, searched for or followed: no peer-to-peer file sharing.
+        if (const auto verdict = policy::checkIncoming(uri); !verdict) {
+            policy::report(verdict.reason);
+            return;
+        }
         // Web links, e.g. <a href="https://…"> in a label.
         if (isWebUrl(uri)) {
             openWebUrl(uri);
             return;
         }
         string normalized = normalizeScheme(uri);
+        // A URI no view opens stays where we are, with a warning, rather than
+        // landing on a "not found" page.
+        if (!this->viewStack->canNavigate(normalized)) {
+            if (infoBar) infoBar->show(SPInfoBarStatus::Warning, "Nothing in Bungalow opens \"" + uri + "\".");
+            return;
+        }
         this->viewStack->navigate(normalized);
         showCurrentUri(normalized);
         m_sidebar->select(normalized);
@@ -273,10 +309,11 @@ namespace ui {
         addressElement->addEventListener("enter", reinterpret_cast<SPCallback>(&MainWindow::onAddressEntered), this, this);
         addressElement->hide();
 
-        infoElement = new space::SPInfoElement(this);
-        infoElement->setHeight(28);
-        infoElement->setId("Info");
-        infoElement->hide();
+        // Notices between the header and the body; hidden until showMessage().
+        infoBar = (SPInfoBarElement *)this->getElementById("infobar");
+        infoBar->hide();
+        // What the content policy refuses (a pasted magnet link, say) is said there.
+        policy::setReporter([this](const string& message) { showMessage(SPInfoBarStatus::Warning, message); });
 
         body = (SPHBoxElement *)this->getElementById("body");
         body->setFlex(1);
@@ -371,7 +408,7 @@ namespace ui {
         auto *ie = dynamic_cast<SPInputEventArgs*>(eventArgs);
         if (!ie) return 0;
         string query = ie->getText();
-        if (!hasBungalowScheme(query)) {
+        if (!hasBungalowScheme(query) && !looksLikeUri(query)) {
             query = "bungalow:search:" + query;
         }
         this->navigate(query);
@@ -384,8 +421,8 @@ namespace ui {
         if (!ie) return 0;
         string uri = ie->getText();
         if (uri.empty()) return 0;
-        // Anything that isn't a bungalow URI is treated as a search query
-        if (!hasBungalowScheme(uri)) {
+        // Anything that isn't a URI is treated as a search query
+        if (!hasBungalowScheme(uri) && !looksLikeUri(uri)) {
             uri = "bungalow:search:" + uri;
         }
         this->navigate(uri);
@@ -415,7 +452,9 @@ namespace ui {
         return 0;
     }
 
-    MainWindow::~MainWindow() = default;
+    MainWindow::~MainWindow() {
+        policy::setReporter(nullptr);
+    }
 
     SPViewStackElement *MainWindow::getViewStack() {
         return this->viewStack;

@@ -56,6 +56,8 @@ protected:
     // Where remote catalogues are asked: apart from m_worker, so a slow one
     // never holds up playback.
     std::unique_ptr<space::service::BackgroundWorker>    m_catalogueWorker;
+    // Where playlists are synced with their hosts (git fetches and pushes).
+    std::unique_ptr<space::service::BackgroundWorker>    m_playlistWorker;
     // Runs tasks on the UI thread.
     space::service::Executor                             m_uiExecutor;
     // The embedded interpreter for plugins written in Python; null when this
@@ -119,6 +121,7 @@ public:
     space::service::ServiceManager& getServiceManager() { return m_services; }
     // Null before the services are set up and during shutdown.
     space::service::BackgroundWorker* getCatalogueWorker() const { return m_catalogueWorker.get(); }
+    space::service::BackgroundWorker* getPlaylistWorker() const { return m_playlistWorker.get(); }
     space::service::Executor getUiExecutor() const { return m_uiExecutor; }
     // Null before the services are set up.
     space::plugin::PluginManager* getPluginManager() { return m_plugins.get(); }

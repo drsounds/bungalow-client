@@ -20,6 +20,9 @@
     <author>Alexander Forselius</author>
     <resources>
         <image src="sp://modern/skins/modern/images/skin.png" id="skin" />
+        <!-- The same sheet untinted, so info bars keep their status colours
+             (blue, orange, red) whatever the hue slider is set to. -->
+        <image src="sp://modern/skins/modern/images/skin.png" id="status" tint="false" />
         <!-- Labels on painted sprites look the same in both modes. -->
         <color name="button">
             <state mode="dark" foreground="#1a1a1a" />
@@ -165,6 +168,30 @@
             value="url(#skin)"
             slice="80,128;96,144"
             nine-patch="1,0,0,1"
+        />
+    </selector>
+    <selector match="sp-infobar::error">
+        <property
+            name="skin"
+            value="url(#status)"
+            slice="144,64;159,79"
+            nine-patch="5,4,5,4"
+        />
+    </selector>
+    <selector match="sp-infobar::info">
+        <property
+            name="skin"
+            value="url(#status)"
+            slice="128,64;143,79"
+            nine-patch="5,4,5,4"
+        />
+    </selector>
+    <selector match="sp-infobar::warning">
+        <property
+            name="skin"
+            value="url(#status)"
+            slice="160,64;175,79"
+            nine-patch="5,4,5,4"
         />
     </selector>
     <!-- The thumb's sprite height is its minimum height; taller thumbs

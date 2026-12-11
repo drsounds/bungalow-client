@@ -1,5 +1,7 @@
 #include "playlist/Upsl.h"
 
+#include "playlist/PlaylistPolicy.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -149,6 +151,10 @@ std::optional<Upsl> Upsl::parse(const std::string& uri) {
         }
         start = comma + 1;
     }
+    // A link from someone else may carry anything; keep what can be shared.
+    upsl.name = policy::shareableText(upsl.name, policy::kMaxNameLength);
+    upsl.description = policy::shareableText(upsl.description, policy::kMaxDescriptionLength);
+    upsl.refs = policy::shareableRefs(upsl.refs);
     return upsl;
 }
 
@@ -157,11 +163,16 @@ std::string Upsl::hostedUri(const std::string& handle, const std::string& playli
 }
 
 std::string Upsl::embeddedUri() const {
-    std::string uri = hostedUri(handle, playlistId) + ":" + base62::encode(name) + kDescriptionMarker +
-                      base62::encode(description) + kUrisMarker;
-    for (size_t i = 0; i < refs.size(); ++i) {
+    // The link is what is shared: references and metadata only. Entries that
+    // can't be shared (local files, say) stay out of it.
+    std::string uri = hostedUri(handle, playlistId) + ":" +
+                      base62::encode(policy::shareableText(name, policy::kMaxNameLength)) + kDescriptionMarker +
+                      base62::encode(policy::shareableText(description, policy::kMaxDescriptionLength)) +
+                      kUrisMarker;
+    const auto shared = policy::shareableRefs(refs);
+    for (size_t i = 0; i < shared.size(); ++i) {
         if (i > 0) uri += ",";
-        uri += base62::encode(refs[i]);
+        uri += base62::encode(shared[i]);
     }
     return uri;
 }

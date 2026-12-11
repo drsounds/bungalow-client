@@ -6,7 +6,7 @@
 //
 //     aspect::Aspect      <->  IAspect
 //     service::Service    <->  IService         (+ IMediaService, IMusicService,
-//                                                  ICatalogueService)
+//                                                  ICatalogueService, IPlaylistService)
 //     service::AuthAspect <->  IAuthAspect
 //     feature::Feature    <->  IFeature
 //     concepts::Concept   <->  IConcept
@@ -23,13 +23,15 @@
 //     Releases them. In parameters are only borrowed: AddRef to keep one.
 //   * Capabilities are found with QueryInterface: an IService that plays
 //     music also answers IID_IMediaService and IID_IMusicService, a music
-//     catalogue IID_ICatalogueService, one with accounts IID_IAuthAspect.
+//     catalogue IID_ICatalogueService, one hosting playlists
+//     IID_IPlaylistService, one with accounts IID_IAuthAspect.
 //   * Strings are UTF-8. `const char*` in parameters are valid for the call
 //     only; strings going out are IString objects.
 //
 // Threading: the host calls IApplication, lifecycle, playback and sign-in
 // methods on its UI thread. IMusicService lookups and ICatalogueService calls
-// are made on background threads and must be thread-safe. A plugin may invoke ILoginCallback and
+// are made on background threads and must be thread-safe. IPlaylistService
+// is called on both (see there). A plugin may invoke ILoginCallback and
 // IPlaybackListener from any thread; the host moves them to its UI thread.
 
 #include <stdint.h>
@@ -88,6 +90,7 @@ inline constexpr Guid IID_IPlaybackListener{0x9d4d8922, 0x5057, 0x4df2, {0x9a, 0
 inline constexpr Guid IID_IMusicService{0x946fa9ce, 0x7ce0, 0x408b, {0x90, 0xbd, 0x2a, 0x95, 0x3d, 0x19, 0x00, 0x82}};
 inline constexpr Guid IID_ICatalogueResults{0x6a0f3c52, 0x1d7b, 0x4e2a, {0x9b, 0x44, 0x5f, 0x1c, 0x8e, 0x27, 0xa3, 0x61}};
 inline constexpr Guid IID_ICatalogueService{0xb83d1e97, 0x4c05, 0x4f6d, {0xa1, 0x2e, 0x73, 0xd9, 0x0b, 0x5a, 0xc8, 0x14}};
+inline constexpr Guid IID_IPlaylistService{0x04999f99, 0x6091, 0x480b, {0xbd, 0x50, 0xda, 0xa2, 0x32, 0xe9, 0xc9, 0xad}};
 inline constexpr Guid IID_IFeature{0x88ec763d, 0xe71c, 0x47be, {0x95, 0xc6, 0xda, 0xb7, 0x85, 0x16, 0x85, 0x71}};
 inline constexpr Guid IID_IConcept{0x0373e8b4, 0x8582, 0x4490, {0xbc, 0xab, 0x5c, 0x6b, 0x9c, 0xaf, 0x3c, 0x17}};
 inline constexpr Guid IID_IConceptContext{0xc9beb373, 0x6f92, 0x4401, {0xbb, 0x90, 0x14, 0xfb, 0x5f, 0x4c, 0x61, 0x67}};
@@ -250,6 +253,98 @@ struct ICatalogueService : IUnknown {
     /// Recordings on the release with catalogue id `releaseId`.
     virtual Result BUNGALOW_CALL BrowseRecordingsByRelease(const char* releaseId, int32_t offset, int32_t limit,
                                                            ICatalogueResults* results) = 0;
+};
+
+/// service::PlaylistService: hosts playlists, each named by a URI the
+/// service recognises. Playlists are based on changes and revisions: every
+/// edit is a list of changes (ApplyChanges), and an event-sourced service
+/// (kPlaylistVersioned) keeps the history like git, with snapshots of any
+/// revision, revisions taken from elsewhere and a Sync with where the
+/// playlists are hosted.
+///
+/// Playlists, changes and revisions cross as JSON documents (UTF-8):
+///
+///   Playlist  {"uri", "name", "description", "owner", "revision", "items": [Item...]}
+///   Item      {"uri", "title", "creator", "durationMs"}       (only "uri" is required)
+///   Change    {"op": "rename", "name"} | {"op": "describe", "description"}
+///             | {"op": "insert", "position", "items": [Item...]}
+///             | {"op": "remove", "position", "count", "items"?}
+///             | {"op": "move", "position", "count", "destination", "items"?}
+///   Revision  {"id", "parents": [id...], "author", "timestamp", "message", "changes": [Change...]}
+///
+/// Positions are 0-based, into the playlist as it is when the change is
+/// applied; "destination" is an index into the list without the moved items.
+/// A remove or move that names its "items" applies only where it finds them,
+/// and is replayed by finding them; see playlist::PlaylistChange.
+///
+/// Errors: a method that fails may put a message for the user in *outError
+/// (every outError may be null). kNotImpl means the service can't do that.
+///
+/// Threading: MatchUri, GetFeatures, GetPlaylists, GetPlaylist,
+/// GetPermissions and the editing calls are made on the UI thread and must
+/// not wait on the network. Sync, Fork and RequestMerge are made on a
+/// background thread and may, as is CreatePlaylist for a versioned service.
+/// Revision calls can come on either.
+enum PlaylistFeature : uint32_t {
+    kPlaylistCreates       = 1u << 0,
+    kPlaylistVersioned     = 1u << 1,
+    kPlaylistForks         = 1u << 2,
+    kPlaylistMergeRequests = 1u << 3,
+};
+
+/// Values of service::PlaylistService::Permission, combined.
+enum PlaylistPermission : uint32_t {
+    kPlaylistRead   = 1u << 0,
+    kPlaylistWrite  = 1u << 1,
+    kPlaylistDelete = 1u << 2,
+    kPlaylistShare  = 1u << 3,
+    kPlaylistFork   = 1u << 4,
+};
+
+struct IPlaylistService : IUnknown {
+    /// 0 when the service doesn't host `uri`; higher the more specifically
+    /// it does (the highest of all services hosts it).
+    virtual Result BUNGALOW_CALL MatchUri(const char* uri, int32_t* outScore) = 0;
+    /// PlaylistFeature flags.
+    virtual Result BUNGALOW_CALL GetFeatures(uint32_t* out) = 0;
+    /// The user's own playlists here: a JSON array of Playlist (items may be left out).
+    virtual Result BUNGALOW_CALL GetPlaylists(IString** outJson, IString** outError) = 0;
+    /// A Playlist; kFalse (*outJson null) when there is none by that URI.
+    virtual Result BUNGALOW_CALL GetPlaylist(const char* uri, IString** outJson, IString** outError) = 0;
+    /// PlaylistPermission flags: what the user may do with the playlist.
+    virtual Result BUNGALOW_CALL GetPermissions(const char* uri, uint32_t* out) = 0;
+
+    /// Creates an empty playlist of the user's; its URI goes to *outUri.
+    virtual Result BUNGALOW_CALL CreatePlaylist(const char* name, IString** outUri, IString** outError) = 0;
+    virtual Result BUNGALOW_CALL DeletePlaylist(const char* uri, IString** outError) = 0;
+    /// Applies a JSON array of Change as one revision ("" message: describe
+    /// them). The new revision's id goes to *outRevision (kFalse: unversioned).
+    virtual Result BUNGALOW_CALL ApplyChanges(const char* uri, const char* changesJson, const char* message,
+                                              IString** outRevision, IString** outError) = 0;
+
+    /// The current revision's id; kFalse when there is none.
+    virtual Result BUNGALOW_CALL GetHead(const char* uri, IString** out, IString** outError) = 0;
+    /// A JSON array of Revision, newest first, back to (not including) `since`
+    /// ("" for all), at most `limit`.
+    virtual Result BUNGALOW_CALL GetRevisions(const char* uri, const char* since, int32_t limit,
+                                              IString** outJson, IString** outError) = 0;
+    /// The Playlist as of `revision`; kFalse when there is no such revision.
+    virtual Result BUNGALOW_CALL GetSnapshot(const char* uri, const char* revision, IString** outJson,
+                                             IString** outError) = 0;
+    /// Records a JSON array of Revision made elsewhere, oldest first, on top
+    /// of the head; the new head goes to *outHead.
+    virtual Result BUNGALOW_CALL ReceiveRevisions(const char* uri, const char* revisionsJson, IString** outHead,
+                                                  IString** outError) = 0;
+    /// Exchanges revisions with where the playlist is hosted. *outChanged != 0
+    /// when the playlist changed here. Background thread.
+    virtual Result BUNGALOW_CALL Sync(const char* uri, int32_t* outChanged, IString** outError) = 0;
+    /// Copies the playlist into one of the user's own; its URI goes to *outUri.
+    /// Background thread.
+    virtual Result BUNGALOW_CALL Fork(const char* uri, IString** outUri, IString** outError) = 0;
+    /// Proposes the fork's changes to the playlist it came from; a URL to
+    /// follow the request at goes to *outUrl. Background thread.
+    virtual Result BUNGALOW_CALL RequestMerge(const char* uri, const char* title, const char* body,
+                                              IString** outUrl, IString** outError) = 0;
 };
 
 // ── feature::Feature and concepts::Concept ───────────────────────────────────

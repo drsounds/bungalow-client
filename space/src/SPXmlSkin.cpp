@@ -307,6 +307,8 @@ namespace space {
     std::vector<std::string> SPXmlSkin::selectorsFor(SPElement* elm) const {
         const std::string type = elm->getType();
         std::vector<std::string> selectors = { "sp-" + type };
+        const std::string part = elm->getSkinPart();
+        if (!part.empty()) selectors.push_back("sp-" + type + "::" + part);
         auto alias = kTypeAliases.find(type);
         if (alias != kTypeAliases.end()) selectors.push_back(alias->second);
         const std::string id = elm->getId();
@@ -412,6 +414,10 @@ namespace space {
         const Rule* rule = findRule(elm, state, matched);
         // if (!matched)
         //    return SPModernSkin::drawElement(g, elm, state, bounds);
+        // Elements with skin parts (e.g. info bars) are meant to be seen:
+        // leave unstyled ones to the procedural skin and the element's own fallback.
+        if (!matched && !elm->getSkinPart().empty())
+            return SPModernSkin::drawElement(g, elm, state, bounds);
         if (rule) {
             drawRule(g, *rule, elm->getColorScheme(), bounds);
             // Buttons leave their label to the skin.

@@ -134,6 +134,97 @@ class Recording:
         self.duration_ms = duration_ms
 
 
+# Playlist permissions, for Service.permissions().
+READ, WRITE, DELETE, SHARE, FORK = 1, 2, 4, 8, 16
+
+
+class PlaylistItem:
+    """One entry of a playlist: the URI of what it refers to, plus what is
+    known about it for showing it."""
+
+    def __init__(self, uri, title="", creator="", duration_ms=0):
+        self.uri = uri
+        self.title = title
+        self.creator = creator
+        self.duration_ms = duration_ms
+
+
+class Playlist:
+    """A playlist as one of its revisions has it. `items` takes PlaylistItem
+    or plain URIs."""
+
+    def __init__(self, uri="", name="", items=(), description="", owner="", revision=""):
+        self.uri = uri
+        self.name = name
+        self.items = [i if isinstance(i, PlaylistItem) else PlaylistItem(i) for i in items]
+        self.description = description
+        self.owner = owner
+        self.revision = revision
+
+
+class Change:
+    """One change to a playlist. `kind` is "rename" or "describe" (with
+    `text`), "insert" (`items` before `position`), "remove" (`count` items at
+    `position`) or "move" (`count` items at `position`, put back at
+    `destination`, an index into the list without them). A remove or move
+    may also name the `items` it means; it then applies only where it finds
+    them, so it can be replayed onto a playlist that has changed."""
+
+    def __init__(self, kind, position=0, count=1, destination=0, items=(), text=""):
+        self.kind = kind
+        self.position = position
+        self.count = count
+        self.destination = destination
+        self.items = [i if isinstance(i, PlaylistItem) else PlaylistItem(i) for i in items]
+        self.text = text
+
+    @staticmethod
+    def rename(name): return Change("rename", text=name)
+    @staticmethod
+    def describe(description): return Change("describe", text=description)
+    @staticmethod
+    def insert(position, items): return Change("insert", position=position, items=items)
+    @staticmethod
+    def remove(position, count=1): return Change("remove", position=position, count=count)
+    @staticmethod
+    def move(position, count, destination):
+        return Change("move", position=position, count=count, destination=destination)
+
+    def apply(self, playlist):
+        """Applies the change to `playlist`; ValueError when it doesn't fit."""
+        items, n = playlist.items, len(playlist.items)
+        if self.kind == "rename": playlist.name = self.text
+        elif self.kind == "describe": playlist.description = self.text
+        elif self.kind == "insert":
+            if not 0 <= self.position <= n: raise ValueError("position out of range")
+            items[self.position:self.position] = list(self.items)
+        elif self.kind in ("remove", "move"):
+            if self.count < 0 or self.position < 0 or self.position + self.count > n:
+                raise ValueError("position out of range")
+            if self.items and [i.uri for i in self.items] !=                     [i.uri for i in items[self.position:self.position + self.count]]:
+                raise ValueError("the items have moved")
+            block = items[self.position:self.position + self.count]
+            del items[self.position:self.position + self.count]
+            if self.kind == "move":
+                if not 0 <= self.destination <= len(items): raise ValueError("destination out of range")
+                items[self.destination:self.destination] = block
+        else:
+            raise ValueError("unknown change " + repr(self.kind))
+
+
+class Revision:
+    """A revision: changes made at once, on top of its parents' revisions.
+    `timestamp` is in seconds since 1970."""
+
+    def __init__(self, id, changes=(), parents=(), author="", timestamp=0, message=""):
+        self.id = id
+        self.changes = list(changes)
+        self.parents = list(parents)
+        self.author = author
+        self.timestamp = timestamp
+        self.message = message
+
+
 class _NoPlayback:
     def state(self, state): pass
     def position(self, position_ms, duration_ms): pass
@@ -150,6 +241,7 @@ class Service:
     - lookup() / lookup_by_title_artist(), with load_uri() -> it plays music
     - any search_*(), *_by_isni/upc/isrc() or *_by_artist/release()
                                        -> it is a music catalogue
+    - match_playlist() (with playlist(), ...) -> it hosts playlists
     """
 
     id = ""            # stable and unique, e.g. "acme.stream"
@@ -203,6 +295,32 @@ class Service:
     def releases_by_artist(self, artist_id, offset, limit): return []
     def recordings_by_release(self, release_id, offset, limit): return []
 
+    # Playlists: match_playlist() says which playlist URIs the service hosts
+    # (0: not this one; higher outranks other services). Every edit arrives
+    # as a list of Change in apply_changes(). Reads and edits are called on
+    # the UI thread, so keep them quick; sync(), fork() and request_merge()
+    # are called on a background thread, as is create_playlist() for a
+    # versioned service. Raise an exception to report a
+    # failure; leave a method out (or raise NotImplementedError) when the
+    # service can't do that.
+    def match_playlist(self, uri): return 0
+    def playlists(self): return []                       # the user's own: [Playlist]
+    def playlist(self, uri): return None                 # Playlist or None
+    def permissions(self, uri): return READ              # READ | WRITE | ...
+    def create_playlist(self, name): raise NotImplementedError        # -> URI
+    def delete_playlist(self, uri): raise NotImplementedError
+    def apply_changes(self, uri, changes, message): raise NotImplementedError  # -> revision id or None
+
+    # Revisions, for a service that is event sourced (like git): override
+    # head(), revisions() and snapshot().
+    def head(self, uri): raise NotImplementedError                    # -> revision id
+    def revisions(self, uri, since, limit): raise NotImplementedError # -> [Revision], newest first
+    def snapshot(self, uri, revision): raise NotImplementedError      # -> Playlist or None
+    def receive_revisions(self, uri, revisions): raise NotImplementedError  # -> new head
+    def sync(self, uri): raise NotImplementedError                    # -> whether it changed
+    def fork(self, uri): raise NotImplementedError                    # -> the fork's URI
+    def request_merge(self, uri, title, body): raise NotImplementedError    # -> URL
+
     # -- Called by the host ---------------------------------------------------
     def _host_caps(self):
         cls, caps = type(self), 0
@@ -211,6 +329,7 @@ class Service:
         if (cls.lookup is not Service.lookup
                 or cls.lookup_by_title_artist is not Service.lookup_by_title_artist): caps |= 4
         if any(getattr(cls, method) is not getattr(Service, method) for method in _CATALOGUE): caps |= 8
+        if cls.match_playlist is not Service.match_playlist: caps |= 16
         return caps
 
     def _host_supports_login(self):
@@ -239,6 +358,34 @@ class Service:
         found = getattr(self, method)(*args)
         if single: found = [] if found is None else [found]
         return [_pack_entity(kind, entity) for entity in found or ()]
+
+    def _host_playlist_features(self):
+        overrides = lambda *names: any(getattr(type(self), n) is not getattr(Service, n) for n in names)
+        features = 0
+        if overrides("create_playlist"): features |= 1
+        if overrides("head", "revisions", "snapshot"): features |= 2
+        if overrides("fork"): features |= 4
+        if overrides("request_merge"): features |= 8
+        return features
+
+    def _host_playlist(self, method, *args):
+        """A playlist method's answer: (0, text), (1, None) for none, (2, None) for not implemented."""
+        if getattr(type(self), method) is getattr(Service, method) and method not in ("playlists", "playlist"):
+            return (2, None)
+        if method == "apply_changes":
+            args = (args[0], [_change_from(c) for c in _json.loads(args[1])], args[2])
+        elif method == "receive_revisions":
+            args = (args[0], [_revision_from(r) for r in _json.loads(args[1])])
+        try:
+            result = getattr(self, method)(*args)
+        except NotImplementedError:
+            return (2, None)
+        if method == "sync": return (0, "1" if result else "0")
+        if result is None: return (1, None)
+        if method == "playlists": return (0, _json.dumps([_pack_playlist(p) for p in result]))
+        if method in ("playlist", "snapshot"): return (0, _json.dumps(_pack_playlist(result)))
+        if method == "revisions": return (0, _json.dumps([_pack_revision(r) for r in result]))
+        return (0, str(result))
 
 
 # Catalogue methods: what they return, and whether it is just one.
@@ -296,6 +443,67 @@ def _pack_track(track):
     raise TypeError("expected a bungalow.Track, a URI or None")
 
 
+def _pack_item(item):
+    if isinstance(item, str): return {"uri": item}
+    if not isinstance(item, PlaylistItem): raise TypeError("expected a bungalow.PlaylistItem or a URI")
+    packed = {"uri": _text(item.uri)}
+    if item.title: packed["title"] = _text(item.title)
+    if item.creator: packed["creator"] = _text(item.creator)
+    if item.duration_ms: packed["durationMs"] = int(item.duration_ms)
+    return packed
+
+
+def _item_from(packed):
+    if isinstance(packed, str): return PlaylistItem(packed)
+    return PlaylistItem(packed["uri"], packed.get("title", ""), packed.get("creator", ""),
+                        packed.get("durationMs", 0))
+
+
+def _pack_playlist(p):
+    if not isinstance(p, Playlist): raise TypeError("expected a bungalow.Playlist")
+    return {"uri": _text(p.uri), "name": _text(p.name), "description": _text(p.description),
+            "owner": _text(p.owner), "revision": _text(p.revision), "items": [_pack_item(i) for i in p.items]}
+
+
+def _pack_change(c):
+    if not isinstance(c, Change): raise TypeError("expected a bungalow.Change")
+    if c.kind == "rename": return {"op": "rename", "name": _text(c.text)}
+    if c.kind == "describe": return {"op": "describe", "description": _text(c.text)}
+    if c.kind == "insert": return {"op": "insert", "position": int(c.position), "items": [_pack_item(i) for i in c.items]}
+    if c.kind in ("remove", "move"):
+        packed = {"op": c.kind, "position": int(c.position), "count": int(c.count)}
+        if c.kind == "move": packed["destination"] = int(c.destination)
+        if c.items: packed["items"] = [_pack_item(i) for i in c.items]
+        return packed
+    raise ValueError("unknown change " + repr(c.kind))
+
+
+def _change_from(packed):
+    op = packed["op"]
+    if op == "rename": return Change.rename(packed.get("name", ""))
+    if op == "describe": return Change.describe(packed.get("description", ""))
+    if op == "insert": return Change.insert(packed.get("position", 0), [_item_from(i) for i in packed.get("items", [])])
+    if op in ("remove", "move"):
+        return Change(op, position=packed.get("position", 0), count=packed.get("count", 1),
+                      destination=packed.get("destination", 0),
+                      items=[_item_from(i) for i in packed.get("items", [])])
+    raise ValueError("unknown change " + repr(op))
+
+
+def _pack_revision(r):
+    if not isinstance(r, Revision): raise TypeError("expected a bungalow.Revision")
+    return {"id": _text(r.id), "parents": [_text(p) for p in r.parents], "author": _text(r.author),
+            "timestamp": int(r.timestamp or 0), "message": _text(r.message),
+            "changes": [_pack_change(c) for c in r.changes]}
+
+
+def _revision_from(packed):
+    return Revision(packed.get("id", ""), [_change_from(c) for c in packed.get("changes", [])],
+                    packed.get("parents", []), packed.get("author", ""), packed.get("timestamp", 0),
+                    packed.get("message", ""))
+)PY"
+R"PY(
+
 def _load(path, module_name):
     """Imports the plugin at `path` (a .py file or a package folder)."""
     package = _os.path.isdir(path)
@@ -318,6 +526,7 @@ constexpr int kCapAuth = 1;
 constexpr int kCapMedia = 2;
 constexpr int kCapMusic = 4;
 constexpr int kCapCatalogue = 8;
+constexpr int kCapPlaylist = 16;
 
 void report(const std::string& where, const std::string& what) {
     std::cerr << "[python plugin] " << where << ": " << what << std::endl;
@@ -412,7 +621,7 @@ struct NativeContext {
 // ── PyService ────────────────────────────────────────────────────────────────
 
 class PyService final
-    : public ComObject<IService, IAuthAspect, IMediaService, IMusicService, ICatalogueService> {
+    : public ComObject<IService, IAuthAspect, IMediaService, IMusicService, ICatalogueService, IPlaylistService> {
 public:
     /// GIL held.
     PyService(py::object object, int caps)
@@ -434,7 +643,8 @@ public:
         const bool refused = (iid == IID_IAuthAspect && !(m_caps & kCapAuth)) ||
                              (iid == IID_IMediaService && !(m_caps & kCapMedia)) ||
                              (iid == IID_IMusicService && !(m_caps & kCapMusic)) ||
-                             (iid == IID_ICatalogueService && !(m_caps & kCapCatalogue));
+                             (iid == IID_ICatalogueService && !(m_caps & kCapCatalogue)) ||
+                             (iid == IID_IPlaylistService && !(m_caps & kCapPlaylist));
         if (refused) {
             if (out) *out = nullptr;
             return kNoInterface;
@@ -552,7 +762,113 @@ public:
         return recordings("recordings_by_release", results, releaseId, offset, limit);
     }
 
+    // IPlaylistService
+    Result BUNGALOW_CALL MatchUri(const char* uri, int32_t* outScore) override {
+        if (!uri || !outScore) return kPointer;
+        return guarded("match_playlist", [&] {
+            *outScore = m_object.attr("match_playlist")(uri).cast<int32_t>();
+            return kOk;
+        });
+    }
+    Result BUNGALOW_CALL GetFeatures(uint32_t* out) override {
+        if (!out) return kPointer;
+        return guarded("playlist features", [&] {
+            *out = m_object.attr("_host_playlist_features")().cast<uint32_t>();
+            return kOk;
+        });
+    }
+    Result BUNGALOW_CALL GetPlaylists(IString** outJson, IString** outError) override {
+        return playlistCall("playlists", outJson, outError);
+    }
+    Result BUNGALOW_CALL GetPlaylist(const char* uri, IString** outJson, IString** outError) override {
+        if (!uri) return kPointer;
+        return playlistCall("playlist", outJson, outError, uri);
+    }
+    Result BUNGALOW_CALL GetPermissions(const char* uri, uint32_t* out) override {
+        if (!uri || !out) return kPointer;
+        return guarded("permissions", [&] {
+            *out = m_object.attr("permissions")(uri).cast<uint32_t>();
+            return kOk;
+        });
+    }
+    Result BUNGALOW_CALL CreatePlaylist(const char* name, IString** outUri, IString** outError) override {
+        if (!name) return kPointer;
+        return playlistCall("create_playlist", outUri, outError, name);
+    }
+    Result BUNGALOW_CALL DeletePlaylist(const char* uri, IString** outError) override {
+        if (!uri) return kPointer;
+        const Result result = playlistCall("delete_playlist", nullptr, outError, uri);
+        return result == kFalse ? kOk : result;
+    }
+    Result BUNGALOW_CALL ApplyChanges(const char* uri, const char* changesJson, const char* message,
+                                      IString** outRevision, IString** outError) override {
+        if (!uri || !changesJson) return kPointer;
+        return playlistCall("apply_changes", outRevision, outError, uri, changesJson, message ? message : "");
+    }
+    Result BUNGALOW_CALL GetHead(const char* uri, IString** out, IString** outError) override {
+        if (!uri) return kPointer;
+        return playlistCall("head", out, outError, uri);
+    }
+    Result BUNGALOW_CALL GetRevisions(const char* uri, const char* since, int32_t limit, IString** outJson,
+                                      IString** outError) override {
+        if (!uri) return kPointer;
+        return playlistCall("revisions", outJson, outError, uri, since ? since : "", limit);
+    }
+    Result BUNGALOW_CALL GetSnapshot(const char* uri, const char* revision, IString** outJson,
+                                     IString** outError) override {
+        if (!uri || !revision) return kPointer;
+        return playlistCall("snapshot", outJson, outError, uri, revision);
+    }
+    Result BUNGALOW_CALL ReceiveRevisions(const char* uri, const char* revisionsJson, IString** outHead,
+                                          IString** outError) override {
+        if (!uri || !revisionsJson) return kPointer;
+        return playlistCall("receive_revisions", outHead, outError, uri, revisionsJson);
+    }
+    Result BUNGALOW_CALL Sync(const char* uri, int32_t* outChanged, IString** outError) override {
+        if (!uri || !outChanged) return kPointer;
+        ComPtr<IString> answer;
+        const Result result = playlistCall("sync", answer.put(), outError, uri);
+        *outChanged = toStd(answer.get()) == "1" ? 1 : 0;
+        return result;
+    }
+    Result BUNGALOW_CALL Fork(const char* uri, IString** outUri, IString** outError) override {
+        if (!uri) return kPointer;
+        return playlistCall("fork", outUri, outError, uri);
+    }
+    Result BUNGALOW_CALL RequestMerge(const char* uri, const char* title, const char* body, IString** outUrl,
+                                      IString** outError) override {
+        if (!uri) return kPointer;
+        return playlistCall("request_merge", outUrl, outError, uri, title ? title : "", body ? body : "");
+    }
+
 private:
+    /// Calls a playlist method through _host_playlist: kOk with its answer in
+    /// `out`, kFalse for none, kNotImpl when the service doesn't have it. An
+    /// exception it raises fails the call and is what the user is told.
+    template <class... Args>
+    Result playlistCall(const char* method, IString** out, IString** outError, Args... args) {
+        if (out) *out = nullptr;
+        if (outError) *outError = nullptr;
+        py::gil_scoped_acquire gil;
+        std::string message;
+        try {
+            const auto answer = m_object.attr("_host_playlist")(method, args...)
+                                    .template cast<std::pair<int, std::optional<std::string>>>();
+            if (answer.first == 2) return kNotImpl;
+            if (answer.first == 1 || !answer.second) return kFalse;
+            if (out) returnString(*answer.second, out);
+            return kOk;
+        } catch (py::error_already_set& e) {
+            report(method, e.what());
+            message = text(e.value());
+        } catch (const std::exception& e) {
+            report(method, e.what());
+            message = e.what();
+        }
+        if (outError) returnString(message, outError);
+        return kFail;
+    }
+
     /// Calls a catalogue method and hands each tuple of its answer to `add`.
     /// An exception it raises is what the user is told.
     template <class Tuple, class Add, class... Args>

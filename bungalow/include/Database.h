@@ -32,7 +32,7 @@
  *  bookmarks       – id (PK autoincrement), uri (UNIQUE), title,
  *                    parent_id → bookmarks, created_at
  *  playlists       – id (UUID4 TEXT PK), name, handle (federated owner,
- *                    @user@instance), created_at
+ *                    @user@instance), description, created_at
  *  playlist_items  – ordered content refs for each local playlist
  *  rootlist        – id (PK autoincrement), uri (UNIQUE), title, position
  *                    (0-based, contiguous) — the user's ordered sidebar list
@@ -255,6 +255,9 @@ public:
     void deletePlaylist(const std::string& id);
     /** The playlist's name, or "" if there is no playlist with @p id. */
     std::string getPlaylistName(const std::string& id);
+    /** The playlist's description, "" when it has none. */
+    std::string getPlaylistDescription(const std::string& id);
+    void setPlaylistDescription(const std::string& id, const std::string& description);
     /** Content references in playlist order; false indicates a database error. */
     bool getPlaylistRefs(const std::string& id, std::vector<std::string>& refs);
     /** Insert @p refs at @p position (clamped to the playlist). */

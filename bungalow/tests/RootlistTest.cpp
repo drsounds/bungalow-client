@@ -1,4 +1,5 @@
 #include "Database.h"
+#include "playlist/LocalPlaylistService.h"
 #include "playlist/RootlistEvents.h"
 #include "playlist/RootlistManager.h"
 #include "playlist/Upsl.h"
@@ -9,7 +10,9 @@
 #include <string>
 #include <vector>
 
+using space::playlist::LocalPlaylistService;
 using space::playlist::RootlistEvents;
+using space::service::PlaylistService;
 using space::playlist::RootlistManager;
 using space::playlist::Upsl;
 namespace base62 = space::playlist::base62;
@@ -100,17 +103,26 @@ int main() {
         const int listener = RootlistEvents::addListener([&changes] { ++changes; });
         const std::string me = "@me@example.social";
 
-        const std::string a = RootlistManager::createPlaylist(db, "A", me);
-        const std::string b = RootlistManager::createPlaylist(db, "B", me);
-        const std::string c = RootlistManager::createPlaylist(db, "C", me);
+        // Playlists are the local service's; the rootlist lists them.
+        LocalPlaylistService local(db, [&me] { return me; });
+        const auto create = [&](const std::string& name) {
+            const std::string uri = local.createPlaylist(name);
+            RootlistManager::add(db, uri, name, 0);
+            return uri;
+        };
+        const std::string a = create("A");
+        const std::string b = create("B");
+        const std::string c = create("C");
         expect(order(db), "C,B,A", "new playlists go on top");
-        expect(changes, 3, "create fires changes");
+        expect(changes, 3, "adding fires changes");
         expect(a.rfind("musik:federated:user:" + me + ":playlist:", 0) == 0 ? 1 : 0, 1, "federated playlist URI");
         expect(db.getPlaylistName(RootlistManager::playlistId(b)), "B", "playlist row created");
-        expect(RootlistManager::isLocalPlaylist(db, b) ? 1 : 0, 1, "listed playlist is local");
-        expect(RootlistManager::isLocalPlaylist(
-                   db, Upsl::hostedUri("@other@example.social", RootlistManager::playlistId(b))) ? 1 : 0,
-               0, "another hosted link is not local");
+        expect(local.matchUri(b), 1, "the local service hosts federated links");
+        expect(local.matchUri("musik:isrc:X"), 0, "but not other URIs");
+        expect(local.isOwn(b) ? 1 : 0, 1, "a playlist in the database is the user's");
+        expect(local.can(b, PlaylistService::Write) ? 1 : 0, 1, "the user may change it");
+        expect(local.isOwn(Upsl::hostedUri("@other@example.social", "00000000-0000-4000-8000-000000000000")) ? 1 : 0,
+               0, "an unknown hosted link is not the user's");
         expect(db.insertPlaylistRefs(RootlistManager::playlistId(b),
                                      {"musik:isrc:ONE", "musik:upc:TWO"}, 0) ? 1 : 0,
                1, "insert playlist content");
@@ -129,8 +141,51 @@ int main() {
                1, "read inserted playlist content successfully");
         if (refs.size() == 3)
             expect(refs[1], "musik:isni:THREE", "playlist content insertion position");
-        expect(RootlistManager::insertContentRefs(db, b, {"musik:isrc:FOUR"}, 3) ? 1 : 0,
-               1, "insert content through playlist manager");
+
+        // Edits are changes, applied through the service.
+        local.insertRefs(b, 3, {"musik:isrc:FOUR"});
+        local.insertRefs(b, 99, {"musik:isrc:FIVE"}); // past the end appends
+        auto playlist = local.getPlaylist(b);
+        expect(playlist ? static_cast<int>(playlist->items.size()) : -1, 5, "insert through the service");
+        if (playlist && playlist->items.size() == 5) {
+            expect(playlist->items[3].uri, "musik:isrc:FOUR", "inserted at the position");
+            expect(playlist->items[4].uri, "musik:isrc:FIVE", "appended");
+        }
+        std::vector<int> moved;
+        local.moveRows(b, {3, 4}, 0, &moved);
+        playlist = local.getPlaylist(b);
+        expect(playlist ? playlist->items[0].uri + "," + playlist->items[1].uri : std::string(),
+               "musik:isrc:FOUR,musik:isrc:FIVE", "rows moved to the top");
+        expect(moved == std::vector<int>{0, 1} ? 1 : 0, 1, "moved rows reported");
+        local.removeRows(b, {0, 1});
+        playlist = local.getPlaylist(b);
+        expect(playlist ? static_cast<int>(playlist->items.size()) : -1, 3, "rows removed");
+        local.applyChanges(b, {PlaylistService::PlaylistChange::describe("Summer")}, {});
+        expect(local.getPlaylist(b) ? local.getPlaylist(b)->description : std::string(), "Summer", "described");
+        bool threw = false;
+        try {
+            local.applyChanges(b, {PlaylistService::PlaylistChange::remove(10, 1)}, {});
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        expect(threw ? 1 : 0, 1, "a change that doesn't fit is refused");
+        expect(local.getPlaylist(b) ? static_cast<int>(local.getPlaylist(b)->items.size()) : -1, 3,
+               "and changes nothing");
+
+        // A link that carries its playlist is someone else's: read and forked, not changed.
+        Upsl shared;
+        shared.handle = "@friend@example.social";
+        shared.playlistId = "8f2b1c3d-0000-4000-8000-000000000002";
+        shared.name = "Friend's";
+        shared.refs = {"musik:isrc:SHARED"};
+        const std::string link = shared.embeddedUri();
+        expect(local.can(link, PlaylistService::Write) ? 1 : 0, 0, "a carried playlist is read-only");
+        expect(local.getPlaylist(link) ? local.getPlaylist(link)->owner : std::string(), shared.handle,
+               "a carried playlist's owner");
+        const std::string copy = local.forkPlaylist(link);
+        expect(local.isOwn(copy) ? 1 : 0, 1, "a fork is the user's");
+        expect(local.getPlaylist(copy) && local.getPlaylist(copy)->items.size() == 1 ? 1 : 0, 1,
+               "a fork has the items");
 
         RootlistManager::move(db, c, 2);
         expect(order(db), "B,A,C", "move down");
@@ -143,11 +198,17 @@ int main() {
 
         RootlistManager::rename(db, a, "Renamed");
         expect(order(db), "C,Renamed,B", "rename node");
+        expect(db.getPlaylistName(RootlistManager::playlistId(a)), "A", "the node only");
+        local.rename(a, "Renamed");
         expect(db.getPlaylistName(RootlistManager::playlistId(a)), "Renamed", "rename playlist");
 
         RootlistManager::remove(db, c);
         expect(order(db), "Renamed,B", "remove closes the gap");
-        expect(db.getPlaylistName(RootlistManager::playlistId(c)), "", "remove deletes playlist");
+        expect(db.getPlaylistName(RootlistManager::playlistId(c)), "C", "the playlist stays");
+        local.deletePlaylist(c);
+        expect(db.getPlaylistName(RootlistManager::playlistId(c)), "", "delete deletes the playlist");
+        expect(RootlistManager::contains(db, b) ? 1 : 0, 1, "contains a listed URI");
+        expect(RootlistManager::add(db, b, "Again", 0) ? 1 : 0, 0, "add refuses a listed URI");
 
         expect(db.insertRootlistNode(b, "Duplicate", 0) ? 1 : 0, 0, "a URI is listed once");
         expect(RootlistManager::playlistId("bungalow:site:x"), "", "playlistId rejects other URIs");
