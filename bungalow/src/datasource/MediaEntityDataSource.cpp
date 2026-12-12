@@ -74,8 +74,6 @@ std::string versionLabel(const service::ResolvedVersion& version) {
     return text;
 }
 
-const char* const kFallbackServiceIcon = "icons/MusicNote.svg";
-
 bool isLocalFileUri(const std::string& uri) { return uri.rfind("file://", 0) == 0; }
 
 } // namespace
@@ -97,7 +95,7 @@ std::vector<SPTableDataSource::Detail> MediaEntityDataSource::getRowDetails(int 
         details.push_back({"Local Files  \xC2\xB7  this file", "icons/MusicFile.svg", media->playUri(), ""});
     for (const auto& version : availability.versions)
         details.push_back({versionLabel(version),
-                           version.iconPath.empty() ? kFallbackServiceIcon : version.iconPath,
+                           version.iconPath,
                            version.uri, version.serviceId});
     if (details.empty())
         details.push_back({"Not found on any installed service", "", "", ""});
@@ -117,8 +115,13 @@ std::vector<std::string> MediaEntityDataSource::getRowBadges(int row) {
         badges.push_back("icons/MusicFile.svg");
         return badges;
     }
+    // The only badge is the music-file icon, for a row matched with a local file.
+    // Streaming services are listed in the row's opened area, not as badges.
     for (const auto& version : resolver->availabilityFor(request).versions)
-        badges.push_back(version.iconPath.empty() ? kFallbackServiceIcon : version.iconPath);
+        if (version.local && !version.iconPath.empty()) {
+            badges.push_back(version.iconPath);
+            break;
+        }
     return badges;
 }
 

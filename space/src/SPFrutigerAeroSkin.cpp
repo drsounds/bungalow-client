@@ -226,7 +226,7 @@ bool SPFrutigerAeroSkin::drawElement(SPGraphicsContext* g, SPElement* elm,
 // ── Table ──────────────────────────────────────────────────────────────────────
 
 void SPFrutigerAeroSkin::drawTableRow(SPGraphicsContext* g, SPTableElement* table,
-                                       int /*i*/, int x, int y, int width, int height, int row)
+                                       int i, int x, int y, int width, int height, int row)
 {
     short scheme = table->getColorScheme();
     SPColor base = applyTintToBase(bg(scheme), table->getTintColor());
@@ -238,7 +238,7 @@ void SPFrutigerAeroSkin::drawTableRow(SPGraphicsContext* g, SPTableElement* tabl
         if (m_glossy)
             drawAeroSheen(g, x + 2, y + 1, width - 4, height - 2, 5);
     } else {
-        float stripe = (row % 2 == 0)
+        float stripe = (i % 2 == 0)
             ? ((scheme == SP_COLOR_SCHEME_DARK) ? 0.12f : -0.10f)
             : ((scheme == SP_COLOR_SCHEME_DARK) ? 0.06f : -0.05f);
         g->fillRectangle(x, y, width, height, base.lighten(stripe));

@@ -213,7 +213,7 @@ void SPModernSkin::drawTableRow(SPGraphicsContext* g, SPTableElement* table, int
         SPColor accent = tintColor ? (*tintColor).alpha(1) : SPColor(99, 149, 234, 255);
         SPColor accentFill(accent.getR(), accent.getG(), accent.getB(), 180);
         g->fillRoundedRectangle(x + 2, y + 1, width - 4, height - 2, 6, accentFill);
-    } else if (row % 2 == 0) {
+    } else if (i % 2 == 0) {
         // Very subtle stripe — nearly invisible, just enough to aid scanning
         SPColor stripe = (table->getColorScheme() == SP_COLOR_SCHEME_DARK) ? 
         bgColor.lighten(0.1)

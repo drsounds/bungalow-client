@@ -226,7 +226,7 @@ void SPClassicSkin::drawTableRow(SPGraphicsContext *g, SPTableElement *table, in
     if (table->isRowSelected(row)) {
         g->fillRectangle(x, y, width, height, SPColor(166, 218, 251, 255));
     } else {
-        if (row % 2 == 0) {
+        if (i % 2 == 0) {
             SPColor bgColor = table->getBackgroundColor();
             if (auto tintColor = table->getTintColor(); tintColor)
                 bgColor = bgColor.tint(tintColor.value_or(SPColor(200, 200, 200, 255)));

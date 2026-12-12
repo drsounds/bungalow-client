@@ -225,11 +225,11 @@ SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
         look.height = spacer->height();
         look.rule = spacer->rule();
     } else if (const auto track = rowAs<AssembledTrackEntity>(row)) {
-        // Every other line of a block is striped, counted from the block's first line
+        // Lines alternate shade, counted from the block's first line
         // (not the track number, which needn't start at 1 or run without gaps).
         int index = 0;
         for (int back = row - 1; back >= 0 && rowAs<AssembledTrackEntity>(back); --back) ++index;
-        look.striped = index % 2 == 0;
+        look.stripeIndex = index + 1; // the skin shades odd positions, so the first line (and every other) is shaded
         look.dimFirst = true;
         look.wrapBand = true;
     } else if (const auto copy = rowAs<VersionTrackEntity>(row)) {
@@ -238,7 +238,7 @@ SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
         // Lines alternate from the block's first; the heading is the row before it.
         int index = 0;
         for (int back = row - 1; back >= 0 && rowAs<VersionTrackEntity>(back); --back) ++index;
-        look.striped = index % 2 == 0;
+        look.stripeIndex = index + 1; // the skin shades odd positions, so the first line (and every other) is shaded
     }
     return look;
 }
@@ -282,7 +282,7 @@ std::vector<SPTableDataSource::Detail> ReleaseDataSource::getRowDetails(int row)
                 if (listed) continue;
                 const std::string title = version.title.empty() ? track->name() : version.title;
                 details.push_back({line(track->track().number, title),
-                                   version.iconPath.empty() ? "icons/MusicNote.svg" : version.iconPath, version.uri,
+                                   version.iconPath, version.uri,
                                    version.serviceId, version.serviceName, false});
             }
         }

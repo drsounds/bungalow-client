@@ -70,6 +70,7 @@ class SPTableDataSource
             string label;             ///< Heading: text at the right end, e.g. the source
             string image;             ///< Heading: the picture shown in the inset at the left
             bool   striped = true;    ///< Line: gets the skin's row background
+            int    stripeIndex = -1;  ///< Line: position within its block, for the stripe colour; -1 uses the row number
             bool   missing = false;   ///< Line: drawn in red
             bool   dimFirst = false;  ///< Line: the first column (a number) is drawn faintly
             bool   wrapBand = false;  ///< Line: when open, its area also holds the line itself

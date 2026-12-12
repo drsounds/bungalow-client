@@ -109,8 +109,8 @@ namespace space {
             this->getSkin()->drawTableHeader(g, this, x, columnY, width, rowH);
             for (int i = 0; i < dataSource->getColumnCount(); i++) {
                 string text = dataSource->getTextForColumn(i);
-                g->drawString(text, SPFontStyle("Tahoma", 13, 1, true, false), fgColor, x + padding + colLeft(i), columnY + 1, colWidth(i), rowH);
-                g->drawString(text, SPFontStyle("Tahoma", 13, 1, false, false), fgColor.lighten(-10), x + padding + colLeft(i), columnY, colWidth(i), rowH);
+                g->drawString(text, SPFontStyle("Tahoma", 11, 1, true, false), fgColor, x + padding + colLeft(i), columnY + 1, colWidth(i), rowH);
+                g->drawString(text, SPFontStyle("Tahoma", 11, 1, false, false), fgColor.lighten(-10), x + padding + colLeft(i), columnY, colWidth(i), rowH);
             }
         }
 
@@ -122,7 +122,7 @@ namespace space {
             if (look.kind != SPTableDataSource::RowLook::Line) continue;
             // Lines that aren't striped still show their selection.
             if (look.striped || isRowSelected(i))
-                this->getSkin()->drawTableRow(g, this, i, x, rowY + rowTop(i), width, heightOf(i), i);
+                this->getSkin()->drawTableRow(g, this, look.stripeIndex >= 0 ? look.stripeIndex : i, x, rowY + rowTop(i), width, heightOf(i), i);
         }
 
         // Full-view mode: extend zebra stripes into the empty area below the last row
@@ -218,7 +218,7 @@ namespace space {
                         g->fillRectangle(barX, barY, filled, barH, SPColor(60, 120, 220, 220));
                 } else {
                     const int left = x + colLeft(j) + padding + (j == 0 && expandable ? kArrowSlot - padding : 0);
-                    const SPFontStyle cellFont("Tahoma", 13, 1, false, false);
+                    const SPFontStyle cellFont("Tahoma", 11, 1, false, false);
                     const CellKey key(i, j);
                     const string markup = dataSource->getMarkupForCell(j, i);
                     // A track number is drawn fainter than the rest.

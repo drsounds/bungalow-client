@@ -470,7 +470,7 @@ namespace space {
         bool matched = false;
         std::vector<std::string> states;
         if (table->isRowSelected(row)) states.push_back("selected");
-        states.push_back(row % 2 == 0 ? "even" : "odd");
+        states.push_back(i % 2 == 0 ? "even" : "odd");
         states.push_back("");
         const Rule* rule = findRule({ "sp-table-row" }, states, table->getColorScheme(), matched);
         if (!matched) {
