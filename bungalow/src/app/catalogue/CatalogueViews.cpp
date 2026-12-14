@@ -1,7 +1,7 @@
 #include "app/catalogue/CatalogueViews.h"
 
 #include "app/AppContext.h"
-#include "app/catalogue/BrowseCache.h"
+#include "app/catalogue/EntityStore.h"
 #include "app/catalogue/CatalogueEntities.h"
 #include "app/library/MusicEntityRepository.h"
 #include "service/ServiceManager.h"
@@ -62,9 +62,13 @@ void CatalogueView::navigate(const std::string& uri) {
     const auto parsed = CatalogueUri::parse(uri);
     if (!parsed) return;
     m_uri = *parsed;
-    // The page as it was last fetched, this run or an earlier one, stands until it is fetched again.
-    const auto cached = BrowseCache::instance().page(m_uri.toString());
+    // The page as it is known, this run or an earlier one, stands until it is fetched again.
+    const auto cached = EntityStore::instance().page(m_uri.toString());
     m_results = cached ? *cached : CatalogueResults();
+    // A release's recordings may be known from elsewhere, such as an artist's page.
+    if (!cached && m_uri.kind == Kind::Recordings && !m_uri.release.empty())
+        if (const auto release = EntityStore::instance().releaseById(m_uri.serviceId, m_uri.release))
+            for (const auto& track : release->tracks) m_results.recordings.push_back(track.recording);
     m_error.clear();
     m_state = State::Idle;
     m_latest->store(++m_sequence); // abandons the previous page's fetch
@@ -91,7 +95,8 @@ void CatalogueView::fetch() {
     const auto latest = m_latest;
     const service::Executor ui = m_ui;
     const CatalogueUri uri = m_uri;
-    m_background([this, source, sequence, latest, ui, uri] {
+    const std::string sourceName = source->getName();
+    m_background([this, source, sourceName, sequence, latest, ui, uri] {
         // Skip pages the user has already left: catalogues are slow to ask.
         if (latest->load() != sequence) return;
         auto results = std::make_shared<CatalogueResults>();
@@ -101,14 +106,14 @@ void CatalogueView::fetch() {
         } catch (const std::exception& failure) {
             error = failure.what();
         }
-        ui([this, sequence, latest, results, error, uri] {
+        ui([this, sourceName, sequence, latest, results, error, uri] {
+            // Stored even when the view has moved on.
+            if (error.empty())
+                EntityStore::instance().storePage(uri.toString(), uri.serviceId, sourceName, *results);
             // Checked on the UI thread, where the view lives and dies.
             if (latest->load() != sequence) return;
             // A failed fetch keeps the stale page, with the reason in the status line.
-            if (error.empty()) {
-                m_results = std::move(*results);
-                BrowseCache::instance().storePage(uri.toString(), m_results);
-            }
+            if (error.empty()) m_results = EntityStore::instance().page(uri.toString()).value_or(*results);
             m_error = error;
             m_state = error.empty() ? State::Loaded : State::Failed;
             refresh();

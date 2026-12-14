@@ -109,6 +109,9 @@ class SPTableElement : public SPElement, public SPDropTarget
          *  the parent view's remaining height (iTunes-style empty-area fill). */
         bool fullView = false;
         bool gradientView = false;
+        /** When true the table is as tall as its rows (not the space it is given), so the
+         *  element holding it scrolls when the rows run past its bottom. */
+        bool autoHeight = false;
 
         bool isRowSelected(int row) const { return m_selectedRows.count(row) > 0; }
         vector<int> getSelectedRows() const {
@@ -199,6 +202,7 @@ class SPTableElement : public SPElement, public SPDropTarget
         int rowSpan(int row) const;
         /// Rereads which rows have a height of their own (RowLook::height).
         void refreshHeights();
+        bool fitHeight(); ///< sizes the table to its rows; true when that changed it
         /// Follows the data source's rows that moved (see SPTableDataSource::takeRowRemap).
         void applyRowRemap();
         std::map<int, int> m_heights;   // row -> height, for the rows that aren't kRowH tall

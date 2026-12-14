@@ -48,6 +48,10 @@ ReleaseTableView::ReleaseTableView(SPElement* parent, Database* db, const std::s
     m_source = source.get();
     Page& added = addPage("releases", pageTitle, pageUri, std::move(source), true);
     added.table->fullView = false; // the blocks end where the releases do
+    // The table is as tall as its blocks and the page around it scrolls.
+    added.table->autoHeight = true;
+    added.table->setFlex(0);
+    added.table->getParentElement()->setOverflowY(SPOverflow::Auto);
 }
 
 void ReleaseTableView::showReleases(std::vector<std::shared_ptr<const AssembledRelease>> releases) {

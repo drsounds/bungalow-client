@@ -1,0 +1,10 @@
+{
+    "BundleType": "Skin",
+    "BundleIdentifier": "frutiger.skin",
+    "SkinName": {
+        "en": "Frutiger Skin"
+    },
+    "SkinDescription": {
+        "en": "A Frutiger skin for the application."
+    }
+}

@@ -1,6 +1,7 @@
 #include "app/catalogue/CatalogueSearchProvider.h"
 
 #include "app/catalogue/CatalogueUri.h"
+#include "app/catalogue/EntityStore.h"
 #include "app/library/EntityLinks.h"
 
 #include <chrono>
@@ -51,6 +52,16 @@ void collect(service::MusicCatalogueService& source, const std::string& query, R
                                  name};
         hit.artist = release.artist;
         hit.ref = page;
+        catalogue::SourceRelease known;
+        known.sourceId = id;
+        known.sourceName = name;
+        known.releaseId = release.id;
+        known.upc = release.upc;
+        known.title = release.title;
+        known.artist = release.artist;
+        known.releaseDate = release.releaseDate;
+        known.coverArt = release.coverArtUri;
+        catalogue::EntityStore::instance().storeListedRelease(known);
         out.push_back(std::move(hit));
     }
 }

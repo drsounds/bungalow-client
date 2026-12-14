@@ -1,6 +1,6 @@
 #include "app/catalogue/ReleaseView.h"
 
-#include "app/catalogue/BrowseCache.h"
+#include "app/catalogue/EntityStore.h"
 #include "app/library/MusicEditActions.h"
 #include "app/library/MusicEntityRepository.h"
 
@@ -42,13 +42,7 @@ void ReleaseView::navigate(const std::string& uri) {
     m_upc = upcFromUri(uri);
     m_pending = 0;
     m_latest->store(++m_sequence); // abandons the previous release's answers
-    // What the catalogues said last time, this run or an earlier one, stands until they answer again.
-    if (auto cached = BrowseCache::instance().release(m_upc)) {
-        m_answers = std::move(*cached);
-    } else {
-        m_answers.clear();
-        releases().setReleases({}); // the previous release's rows, which closes what was open
-    }
+    m_errors.clear();
     setTabBaseUri("bungalow:upc:" + m_upc);
     fetch();
     MusicBrowseView::navigate(uri);
@@ -69,10 +63,12 @@ void ReleaseView::fetch() {
             // Skip releases the user has already left: catalogues are slow to ask.
             if (latest->load() != sequence) return;
             auto answer = std::make_shared<SourceRelease>(fetchSourceRelease(*catalogue, upc));
-            ui([this, sequence, latest, answer] {
+            ui([this, sequence, latest, answer, upc] {
+                // Stored even when the view has moved on: the answer is still true of the release.
+                EntityStore::instance().storeRelease(links::releaseUri(upc), *answer);
                 // Checked on the UI thread, where the view lives and dies.
                 if (latest->load() != sequence) return;
-                storeAnswer(std::move(*answer));
+                if (!answer->error.empty()) m_errors.push_back(answer->sourceName + ": " + answer->error);
                 if (m_pending > 0) --m_pending;
                 refresh();
             });
@@ -80,21 +76,12 @@ void ReleaseView::fetch() {
     }
 }
 
-void ReleaseView::storeAnswer(SourceRelease answer) {
-    auto old = std::find_if(m_answers.begin(), m_answers.end(),
-                            [&](const SourceRelease& a) { return a.sourceId == answer.sourceId; });
-    if (old == m_answers.end()) {
-        m_answers.push_back(std::move(answer));
-    } else if (answer.error.empty() || !old->error.empty()) {
-        *old = std::move(answer); // a failed refresh keeps what the source said before
-    }
-    BrowseCache::instance().storeRelease(m_upc, m_answers);
-}
-
 void ReleaseView::reload() {
     std::vector<SourceRelease> sources;
     sources.push_back(libraryRelease(MusicEntityRepository(*m_db), m_upc));
-    sources.insert(sources.end(), m_answers.begin(), m_answers.end());
+    // Whatever is known of the release by now: what a list said of it until the catalogues answer.
+    const auto known = EntityStore::instance().release(links::releaseUri(m_upc));
+    sources.insert(sources.end(), known.begin(), known.end());
     const auto release = std::make_shared<AssembledRelease>(assembleRelease(m_upc, std::move(sources)));
 
     showReleases({release});
@@ -106,8 +93,7 @@ void ReleaseView::reload() {
 std::string ReleaseView::status() const {
     const std::string line = "UPC " + m_upc;
     if (m_pending > 0) return line + " - asking " + std::to_string(m_pending) + " catalogue(s)...";
-    for (const auto& answer : m_answers)
-        if (!answer.error.empty()) return line + " - " + answer.sourceName + ": " + answer.error;
+    if (!m_errors.empty()) return line + " - " + m_errors.front();
     return line;
 }
 

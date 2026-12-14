@@ -1,7 +1,7 @@
 // Tests for how a release is put together from the library and the catalogues.
 
 #include "app/catalogue/ArtistAssembly.h"
-#include "app/catalogue/BrowseCache.h"
+#include "app/catalogue/EntityStore.h"
 #include "app/catalogue/ReleaseAssembly.h"
 #include "app/library/EntityLinks.h"
 
@@ -246,78 +246,128 @@ void testAssembleGroup() {
 
 } // namespace
 
-void testBrowseCache() {
-    const auto dir = std::filesystem::temp_directory_path() / "bungalow-browse-cache-test";
+void testNormalizeUri() {
+    check(normalizeUri("bungalow:upc:0 602547-288231#tracks") == "musik:upc:602547288231" &&
+              normalizeUri("musik:upc:0602547288231") == "musik:upc:602547288231",
+          "a UPC and its EAN-13 are one key");
+    check(normalizeUri("musik:isrc:gb-aye-77-00001") == "musik:isrc:GBAYE7700001", "ISRC");
+    check(normalizeUri("musik:iswc:T-034.524.680-1") == "musik:iswc:T0345246801", "ISWC");
+    check(normalizeUri("bungalow:musicbrainz:AB") == "musik:mbid:ab", "MusicBrainz ids");
+    check(normalizeUri("musik:isrc:local:abc") == "musik:isrc:local:abc", "library keys are left alone");
+    check(normalizeUri("musik:artist:David%20Bowie") == normalizeUri("musik:artist:david%20bowie"),
+          "names as they are compared");
+}
+
+void testEntityStore() {
+    const auto dir = std::filesystem::temp_directory_path() / "bungalow-entity-store-test";
     std::filesystem::create_directories(dir);
     const std::string path = (dir / "browse.bnk").generic_string();
     std::filesystem::remove(path);
+    const std::string uri = "musik:upc:602547288231";
 
-    SourceTrack t = track("Heroes", "David Bowie", "GB1", 3);
-    t.recording.durationMs = 214000;
-    t.recording.artists = {"David Bowie", "Brian Eno"};
-    t.trackId = 7;
-    t.saved = true;
-    SourceRelease rel = source("musicbrainz", {t});
-    rel.upc = "0123";
-    rel.coverArt = "http://x/c.jpg";
-    CachedArtist artist;
-    ArtistSource as;
-    as.sourceId = "musicbrainz";
-    as.artistName = "David Bowie";
-    as.releases = {rel};
-    artist.answers = {as};
-    artist.tracklists["k"] = {t};
-    CatalogueResults page;
-    page.artists.push_back({"id", "isni", "Bowie"});
-    page.recordings.push_back(t.recording);
+    SourceRelease listed;
+    listed.sourceId = "musicbrainz";
+    listed.sourceName = "MusicBrainz";
+    listed.found = true;
+    listed.releaseId = "r1";
+    listed.upc = "0602547288231";
+    listed.title = "Heroes";
+    listed.artist = "David Bowie & Brian Eno";
+    listed.coverArt = "http://x/c.jpg";
+    ArtistSource answer;
+    answer.sourceId = "musicbrainz";
+    answer.sourceName = "MusicBrainz";
+    answer.found = true;
+    answer.artistName = "David Bowie";
+    answer.releases = {listed};
 
     {
-        BrowseCache cache;
-        cache.open(path);
-        check(cache.size() == 0 && !cache.release("0123"), "a new cache is empty");
-        cache.storeRelease("0123", {rel});
-        cache.storeArtist("0:Bowie", artist);
-        cache.storePage("uri", page);
+        EntityStore store;
+        store.open(path);
+        check(store.size() == 0 && store.release(uri).empty(), "a new store is empty");
+
+        store.storeArtist("musik:artist:David%20Bowie", answer);
+        auto known = store.release("bungalow:upc:602547288231");
+        check(known.size() == 1 && known[0].title == "Heroes" && known[0].tracks.empty(),
+              "an artist's release preloads the release");
+        check(store.releasesByCredit("brian eno").size() == 1, "and stands in for a credited artist");
+
+        SourceTrack t = track("Heroes", "David Bowie", "GB-AYE-77-00001", 3);
+        t.recording.id = "rec";
+        t.recording.durationMs = 214000;
+        SourceRelease full = listed;
+        full.tracks = {t};
+        full.coverArt.clear();
+        store.storeRelease(uri, full);
+        known = store.release(uri);
+        check(known.size() == 1 && known[0].tracks.size() == 1 && known[0].tracks[0].number == 3 &&
+                  known[0].coverArt == "http://x/c.jpg",
+              "the full answer updates it, keeping what it leaves out");
+        check(store.recording("musik:isrc:GBAYE7700001").size() == 1, "its recordings are entities of their own");
+        const auto artist = store.artist("musik:artist:david%20bowie");
+        check(artist.size() == 1 && artist[0].releases.size() == 1 && artist[0].releases[0].tracks.size() == 1,
+              "the artist sees what the release view learned");
+
+        store.storeArtist("musik:artist:David%20Bowie", answer);
+        check(store.release(uri)[0].tracks.size() == 1, "a list doesn't erase tracks");
+
+        SourceRelease failed = listed;
+        failed.found = false;
+        failed.error = "offline";
+        store.storeRelease(uri, failed);
+        check(store.release(uri).size() == 1, "an error changes nothing");
+
+        CatalogueResults page;
+        page.artists.push_back({"id", "isni", "Bowie"});
+        page.releases.push_back({"r2", listed.upc, "Heroes (Remaster)", "David Bowie", "2017", ""});
+        page.recordings.push_back(t.recording);
+        store.storePage("uri", "musicbrainz", "MusicBrainz", page);
+        const auto read = store.page("uri");
+        check(read && read->releases.size() == 1 && read->releases[0].title == "Heroes (Remaster)" &&
+                  read->artists.size() == 1 && read->recordings.size() == 1,
+              "a page reads its own editions");
+        check(store.release(uri).size() == 1, "one copy a source");
     }
     {
-        BrowseCache cache;
-        cache.open(path);
-        const auto r = cache.release("0123");
-        check(r && r->size() == 1 && (*r)[0].tracks.size() == 1 && (*r)[0].upc == "0123" &&
-                  (*r)[0].tracks[0].recording.artists.size() == 2 && (*r)[0].tracks[0].trackId == 7 &&
-                  (*r)[0].tracks[0].saved && (*r)[0].tracks[0].recording.durationMs == 214000,
+        EntityStore store;
+        store.open(path);
+        const auto known = store.release(uri);
+        check(known.size() == 1 && known[0].tracks.size() == 1 &&
+                  known[0].tracks[0].recording.durationMs == 214000 && known[0].title == "Heroes",
               "a release survives a restart");
-        const auto a = cache.artist("0:Bowie");
-        check(a && a->answers.size() == 1 && a->answers[0].releases.size() == 1 && a->tracklists.count("k") == 1,
-              "an artist survives a restart");
-        const auto p = cache.page("uri");
-        check(p && p->artists.size() == 1 && p->artists[0].name == "Bowie" && p->recordings.size() == 1,
-              "a catalogue page survives a restart");
-        check(!cache.release("other"), "a key never stored is a miss");
+        check(store.artist("musik:artist:David%20Bowie").size() == 1, "an artist survives a restart");
+        check(store.page("uri") && store.releaseById("musicbrainz", "r1"), "a page survives a restart");
+
+        SourceRelease gone;
+        gone.sourceId = "musicbrainz";
+        store.storeRelease(uri, gone);
+        check(!store.release(uri).empty(), "what a list named stays when not found");
     }
     {
         // A damaged file is no file.
         std::ofstream(path, std::ios::binary | std::ios::trunc) << "BNK1garbage";
-        BrowseCache cache;
-        cache.open(path);
-        check(cache.size() == 0, "a damaged file is ignored");
-        cache.storeRelease("x", {rel});
-        BrowseCache again;
+        EntityStore store;
+        store.open(path);
+        check(store.size() == 0, "a damaged file is ignored");
+        store.storeListedRelease(listed);
+        EntityStore again;
         again.open(path);
-        check(again.release("x").has_value(), "the next save replaces a damaged file");
+        check(!again.release(uri).empty(), "the next save replaces a damaged file");
     }
     {
-        BrowseCache cache;
-        for (std::size_t i = 0; i < BrowseCache::kMaxEntries + 5; ++i) cache.storeRelease(std::to_string(i), {});
-        check(cache.size() == BrowseCache::kMaxEntries && !cache.release("0") &&
-                  cache.release(std::to_string(BrowseCache::kMaxEntries + 4)).has_value(),
+        EntityStore store;
+        for (std::size_t i = 0; i < EntityStore::kMaxPages + 5; ++i)
+            store.storePage(std::to_string(i), "s", "S", {});
+        check(store.size() == EntityStore::kMaxPages && !store.page("0") &&
+                  store.page(std::to_string(EntityStore::kMaxPages + 4)).has_value(),
               "the oldest entries go first");
     }
     std::filesystem::remove_all(dir);
 }
 
 int main() {
-    testBrowseCache();
+    testNormalizeUri();
+    testEntityStore();
     testUri();
     testSameTrack();
     testMerge();

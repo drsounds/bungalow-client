@@ -22,8 +22,8 @@ namespace catalogue {
 /// red; a track's with the services that can play it). Rows are the library's track table, so they
 /// play, save and are dragged like its tracks. A release the library holds can be edited here.
 ///
-/// The library answers at once and the catalogues, asked on the background executor, as they
-/// come, the latest navigation winning.
+/// The library and what the EntityStore already knows of the release (such as from an artist's page)
+/// show at once; the catalogues, asked on the background executor, are stored there as they answer.
 class ReleaseView final : public ReleaseTableView {
 public:
     ReleaseView(SPElement* parent, Database* db, service::Executor background, service::Executor ui,
@@ -40,7 +40,6 @@ protected:
 
 private:
     void fetch();
-    void storeAnswer(SourceRelease answer);
     std::string status() const;
 
     service::Executor m_background;
@@ -48,7 +47,7 @@ private:
     std::function<std::vector<service::MusicCatalogueService*>()> m_catalogues;
 
     std::string m_upc;
-    std::vector<SourceRelease> m_answers; // the catalogues that have answered
+    std::vector<std::string> m_errors;    // "<source>: <error>" of those that couldn't be asked
     std::size_t m_pending = 0;            // the catalogues still being asked
     // The number of the newest navigation; 0 once the view is gone.
     std::shared_ptr<std::atomic<std::uint64_t>> m_latest = std::make_shared<std::atomic<std::uint64_t>>(0);

@@ -546,7 +546,7 @@ if(BUILD_TESTING)
     add_executable(bungalow-release-assembly-test
         bungalow/tests/ReleaseAssemblyTest.cpp
         bungalow/src/app/catalogue/ArtistAssembly.cpp
-        bungalow/src/app/catalogue/BrowseCache.cpp
+        bungalow/src/app/catalogue/EntityStore.cpp
         bungalow/src/app/catalogue/ReleaseAssembly.cpp
         bungalow/src/search/SearchGrouping.cpp)
     target_include_directories(bungalow-release-assembly-test PRIVATE bungalow/include space/include)
@@ -661,6 +661,9 @@ if(BUILD_TESTING)
             bungalow/src/app/catalogue/CatalogueLibrary.cpp
             bungalow/src/app/catalogue/CatalogueSearchProvider.cpp
             bungalow/src/app/catalogue/CatalogueUri.cpp
+            bungalow/src/app/catalogue/EntityStore.cpp
+            bungalow/src/search/SearchGrouping.cpp
+            space/src/SPContentPolicy.cpp
             bungalow/src/app/library/MusicEntity.cpp
             bungalow/src/app/library/MusicEntityRepository.cpp
             bungalow/src/app/musicbrainz/MusicBrainzService.cpp
@@ -668,7 +671,7 @@ if(BUILD_TESTING)
             bungalow/src/service/HttpClient.cpp
             bungalow/src/service/SessionCipher.cpp
             ${BUNGALOW_MODEL_SOURCES})
-        target_include_directories(bungalow-catalogue-test PRIVATE bungalow/include)
+        target_include_directories(bungalow-catalogue-test PRIVATE bungalow/include space/include)
         target_link_libraries(bungalow-catalogue-test PRIVATE SQLite3::SQLite3 nlohmann_json::nlohmann_json)
         if(WIN32)
             target_link_libraries(bungalow-catalogue-test PRIVATE crypt32 winhttp)

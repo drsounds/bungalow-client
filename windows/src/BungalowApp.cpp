@@ -5,7 +5,7 @@
 #include "app/playlist/PlaylistServices.h"
 #include "app/musicbrainz/MusicBrainzService.h"
 #include "app/mopidy/MopidyMusicService.h"
-#include "app/catalogue/BrowseCache.h"
+#include "app/catalogue/EntityStore.h"
 #include "PlayContext.h"
 #include "SPElement.h"
 #include "Database.h"
@@ -183,7 +183,7 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     }
     m_databasePath = dbPath.generic_string();
     // What the catalogue views last fetched, so a page opens with it before it is fetched again.
-    space::app::catalogue::BrowseCache::instance().open(
+    space::app::catalogue::EntityStore::instance().open(
         (fs::u8path(space::platform::userDataDir()) / "browse.bnk").generic_u8string());
     m_database = std::make_unique<Database>(m_databasePath);
     m_downloadManager = std::make_unique<DownloadManager>(m_database->handle());

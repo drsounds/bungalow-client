@@ -1,0 +1,10 @@
+{
+    "BundleType": "Application",
+    "BundleIdentifier": "frutiger",
+    "AppName": {
+        "en": "Frutiger Theme"
+    },
+    "AppDescription": {
+        "en": "A frutiger theme for the application."
+    }
+}

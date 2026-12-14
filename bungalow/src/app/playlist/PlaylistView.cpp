@@ -1,3 +1,4 @@
+#include "app/catalogue/EntityStore.h"
 #include "app/playlist/PlaylistView.h"
 #include "search/SearchGrouping.h"
 
@@ -84,11 +85,17 @@ std::shared_ptr<const Entity> entityFor(const MusicEntityRepository& library, co
     if (!isrc.empty()) {
         const auto tracks = library.tracksForRecording(isrc);
         if (!tracks.empty()) return tracks.front();
+        const auto known = catalogue::EntityStore::instance().recording("musik:isrc:" + isrc);
+        if (!known.empty())
+            return std::make_shared<UnresolvedEntity>(ref, known.front().title, known.front().artist, isrc);
         return std::make_shared<UnresolvedEntity>(ref, isrc, "", isrc);
     }
     if (ref.rfind("musik:upc:", 0) == 0) {
         if (auto release = library.release(ref.substr(std::string("musik:upc:").size())))
             return release;
+        const auto known = catalogue::EntityStore::instance().release(ref);
+        if (!known.empty())
+            return std::make_shared<UnresolvedEntity>(ref, known.front().title, known.front().artist);
     } else if (ref.rfind("musik:isni:", 0) == 0) {
         if (auto artist = library.artist(ref.substr(std::string("musik:isni:").size())))
             return artist;

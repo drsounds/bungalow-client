@@ -69,6 +69,7 @@ namespace space {
             columnY = this->getParentElement()->getAbsoluteBounds().y + 1;
         }
         refreshHeights();
+        if (autoHeight && fitHeight()) return; // laid out again; painted on the next frame
 
         const bool isDark = (this->getColorScheme() == SP_COLOR_SCHEME_DARK);
         const bool showHeader = dataSource->showsColumnHeader();
@@ -296,6 +297,18 @@ namespace space {
         m_lastClickRow = -1;
         m_cells.clear();
         m_hoverCell = CellKey(-1, -1);
+    }
+
+    bool SPTableElement::fitHeight() {
+        if (!dataSource || !getParentElement()) return false;
+        const int headerH = dataSource->showsColumnHeader() ? kRowH : 0;
+        const int wanted = 1 + headerH + rowTop(dataSource->getRowCount()) +
+                           (dataSource->drawsCard() ? 2 * kCardPad : 0);
+        if (wanted == getHeight()) return false;
+        setHeight(wanted);
+        getParentElement()->pack();
+        invalidate();
+        return true;
     }
 
     void SPTableElement::refreshHeights() {

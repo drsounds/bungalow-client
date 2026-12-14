@@ -23,8 +23,9 @@ namespace catalogue {
 /// title), each laid out as in the release view: a heading with its cover and its tracks, opening to
 /// the sources' copies. The artist's names in the app link here.
 ///
-/// The library answers at once, the catalogues as they come on the background executor; their
-/// tracklists, a request each, follow, newest releases first and up to kMaxTracklists.
+/// The library and what the EntityStore already knows show at once; the catalogues are stored there
+/// as they answer on the background executor, and their tracklists, a request each, follow, newest
+/// releases first and up to kMaxTracklists.
 class ArtistView final : public ReleaseTableView {
 public:
     ArtistView(SPElement* parent, Database* db, service::Executor background, service::Executor ui,
@@ -48,8 +49,8 @@ protected:
 private:
     void fetch();
     void requestTracklists();
-    void remember(); ///< keeps what is shown for the next visit
     ArtistSource librarySource() const;
+    std::vector<ArtistSource> sources() const; ///< the library, then what is known of the catalogues
     std::string name(const std::vector<ArtistSource>& sources) const;
     std::string status(const std::string& name) const;
 
@@ -60,9 +61,10 @@ private:
     ArtistRef m_artist;
     std::string m_isni;                     ///< the library's key of the artist, "" when it has none
     std::string m_name;                     ///< the library's name for the artist
-    std::vector<ArtistSource> m_answers;    ///< the catalogues that have answered
+    std::vector<ArtistSource> m_preliminary; ///< stored releases crediting the name
+    std::set<std::string> m_answered;       ///< the catalogues that have answered, by source id
+    std::vector<std::string> m_errors;      ///< "<source>: <error>" of those that couldn't be asked
     std::map<std::string, service::MusicCatalogueService*> m_asked; ///< by source id
-    std::map<std::string, std::vector<SourceTrack>> m_tracklists;   ///< by trackKey()
     std::set<std::string> m_requested;      ///< the tracklists asked for
     std::size_t m_pending = 0;              ///< the catalogues still being asked
     std::size_t m_pendingTracklists = 0;
