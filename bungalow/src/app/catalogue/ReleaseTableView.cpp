@@ -55,6 +55,7 @@ ReleaseTableView::ReleaseTableView(SPElement* parent, Database* db, const std::s
 }
 
 void ReleaseTableView::showReleases(std::vector<std::shared_ptr<const AssembledRelease>> releases) {
+    m_source->setLinkTitles(linksToReleases());
     m_source->setReleases(std::move(releases));
     page().table->invalidate();
 }

@@ -1,5 +1,7 @@
 #include "app/catalogue/ReleaseEntities.h"
 
+#include "app/catalogue/CatalogueUri.h"
+
 #include "app/catalogue/CatalogueEntities.h"
 #include "service/AvailabilityResolver.h"
 
@@ -116,6 +118,14 @@ int ReleaseDataSource::spacerAfter(std::size_t tracks) {
 
 namespace {
 
+// The page of a source's copy of a release: by its UPC, else the catalogue's list of its
+// recordings. "" when it has neither.
+std::string pageOf(const SourceRelease& copy) {
+    if (!copy.upc.empty()) return links::releaseUri(copy.upc);
+    if (copy.library || copy.releaseId.empty()) return "";
+    return CatalogueUri{copy.sourceId, Kind::Recordings, {}, {}, copy.releaseId}.toString();
+}
+
 // What a release is told apart by across rebuilds: its UPC, or else its first title.
 std::string releaseKeyOf(const AssembledRelease& release, std::size_t position) {
     return release.upc.empty() ? "#" + std::to_string(position) + release.title : release.upc;
@@ -214,12 +224,21 @@ SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
         look.height = kHeadingHeight;
         look.title = release->name();
         look.image = release->release().coverArt(0);
+        // The assembled upc may be a stand-in made of the title, so ask the sources' copies.
+        if (m_linkTitles) {
+            const auto& sources = release->release().sources;
+            for (const auto& copy : sources)
+                if (!copy.upc.empty()) { look.titleUri = pageOf(copy); break; }
+            for (std::size_t i = 0; i < sources.size() && look.titleUri.empty(); ++i)
+                look.titleUri = pageOf(sources[i]);
+        }
     } else if (const auto version = rowAs<VersionHeadingEntity>(row)) {
         look.kind = RowLook::Heading;
         look.height = kHeadingHeight;
         look.title = version->name();
         look.label = version->source().sourceName;
         look.image = version->cover();
+        if (m_linkTitles) look.titleUri = pageOf(version->source());
     } else if (const auto spacer = rowAs<SpacerEntity>(row)) {
         look.kind = RowLook::Spacer;
         look.height = spacer->height();

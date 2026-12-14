@@ -67,6 +67,7 @@ class SPTableDataSource
             Kind   kind = Line;
             int    height = 0;        ///< pixels; 0 for the standard height
             string title;             ///< Heading: the big text
+            string titleUri;          ///< Heading: what the title links to, "" for plain text
             string label;             ///< Heading: text at the right end, e.g. the source
             string image;             ///< Heading: the picture shown in the inset at the left
             bool   striped = true;    ///< Line: gets the skin's row background

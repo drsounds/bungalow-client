@@ -426,7 +426,25 @@ namespace space {
             g->drawString(look.label, labelFont, color, x + width - 12 - labelW, y + (height - 18) / 2 + 4, labelW, 20);
             textW -= labelW + 12;
         }
-        g->drawString(look.title, titleFont, color, x + kArrowSlot, y + (height - 24) / 2 + 2, textW, 26);
+        const int titleY = y + (height - 24) / 2 + 2;
+        const CellKey key(row, 0);   // a heading has no cells, so this one is its title's
+        if (look.titleUri.empty()) {
+            m_cells.erase(key);
+            g->drawString(look.title, titleFont, color, x + kArrowSlot, titleY, textW, 26);
+            return;
+        }
+        // Rich text isn't clipped to its bounds, so a long title is shortened by hand.
+        string title = look.title;
+        while (!title.empty() && g->measureString(title, titleFont).width > textW) {
+            size_t cut = title.size() - 1;
+            if (title.size() > 3 && title.compare(title.size() - 3, 3, "...") == 0) cut = title.size() - 4;
+            while (cut > 0 && (static_cast<unsigned char>(title[cut]) & 0xC0) == 0x80) --cut; // whole UTF-8 characters
+            title = cut > 0 ? title.substr(0, cut) + "..." : string();
+        }
+        SPTableCell &cell = m_cells[key];
+        cell.setMarkup(SPRichText::link(look.titleUri, title));
+        cell.paint(g, titleFont, { x + kArrowSlot, titleY, textW, 26, 0 }, color, color,
+                   key == m_hoverCell ? m_hoverLinkUri : string());
     }
 
     // The area of an open row: a darker, rounded band with a border, and one line per detail. It sits
@@ -489,6 +507,7 @@ namespace space {
         int column = static_cast<int>(std::upper_bound(m_colLeft.begin(), m_colLeft.end() - 1, x - m_paintX) -
                                       m_colLeft.begin()) - 1;
         if (column < 0) column = 0;
+        if (dataSource->getRowLook(row).kind == SPTableDataSource::RowLook::Heading) column = 0;
         const CellKey found(row, column);
         const auto it = m_cells.find(found);
         if (it == m_cells.end()) return nullptr;

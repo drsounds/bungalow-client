@@ -144,6 +144,8 @@ public:
     bool anyOpen() const { return !m_open.empty(); }
     /// Draw a card behind the rows while a release is open (the single release view does).
     void setCardWhenOpen(bool card) { m_card = card; }
+    /// Link the headings' titles to the releases' pages (not on the release's own page).
+    void setLinkTitles(bool link) { m_linkTitles = link; }
 
     // The heading's arrow shows or hides the other copies of the release.
     void rowExpanded(int row) override;
@@ -172,6 +174,7 @@ private:
     std::vector<std::shared_ptr<const AssembledRelease>> m_releases;
     std::set<std::string> m_open;                ///< keys of the releases whose copies are shown
     bool m_card = false;
+    bool m_linkTitles = false;
     std::vector<std::string> m_keys;             ///< what each row stands for, stable across rebuilds
     std::vector<std::string> m_keysAtLastRemap;
     std::vector<std::size_t> m_rowRelease;       ///< the release each row belongs to
