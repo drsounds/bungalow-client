@@ -40,15 +40,16 @@ protected:
 
 private:
     void fetch();
-    std::string status() const;
+    void reportError(const std::string& error);
 
     service::Executor m_background;
     service::Executor m_ui;
     std::function<std::vector<service::MusicCatalogueService*>()> m_catalogues;
 
     std::string m_upc;
-    std::vector<std::string> m_errors;    // "<source>: <error>" of those that couldn't be asked
+    std::string m_errors;                 // "<source>: <error>; ..." of those that couldn't be asked
     std::size_t m_pending = 0;            // the catalogues still being asked
+    bool m_found = false;                 // some source has the release
     // The number of the newest navigation; 0 once the view is gone.
     std::shared_ptr<std::atomic<std::uint64_t>> m_latest = std::make_shared<std::atomic<std::uint64_t>>(0);
     std::uint64_t m_sequence = 0;

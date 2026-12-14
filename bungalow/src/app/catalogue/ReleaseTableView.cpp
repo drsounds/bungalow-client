@@ -3,6 +3,7 @@
 #include "app/catalogue/CatalogueLibrary.h"
 #include "app/library/MusicEntityRepository.h"
 
+#include "SPTabBarElement.h"
 #include "SPTableElement.h"
 
 #include "Database.h"
@@ -46,7 +47,7 @@ ReleaseTableView::ReleaseTableView(SPElement* parent, Database* db, const std::s
     : MusicBrowseView(parent, db) {
     auto source = std::make_unique<ReleaseDataSource>();
     m_source = source.get();
-    Page& added = addPage("releases", pageTitle, pageUri, std::move(source), true);
+    Page& added = addPage("releases", pageTitle, pageUri, std::move(source)); // titled in the tab bar
     added.table->fullView = false; // the blocks end where the releases do
     // The table is as tall as its blocks and the page around it scrolls.
     added.table->autoHeight = true;
@@ -55,9 +56,13 @@ ReleaseTableView::ReleaseTableView(SPElement* parent, Database* db, const std::s
 }
 
 void ReleaseTableView::showReleases(std::vector<std::shared_ptr<const AssembledRelease>> releases) {
-    m_source->setLinkTitles(linksToReleases());
+    m_source->setShowTitles(linksToReleases()); // the release view's one release is named in the tab bar
     m_source->setReleases(std::move(releases));
     page().table->invalidate();
+}
+
+void ReleaseTableView::setViewTitle(std::vector<SPTabTitlePart> parts) {
+    this->tabBar->setTitle(std::move(parts));
 }
 
 void ReleaseTableView::onActivate(Page& page, int row) {

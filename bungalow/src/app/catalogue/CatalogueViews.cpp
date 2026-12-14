@@ -10,6 +10,7 @@
 #include "SPTableElement.h"
 #include "SPTextElement.h"
 
+#include "BungalowApp.h"
 #include "Database.h"
 #include "PlatformUi.h"
 
@@ -26,6 +27,11 @@ service::MusicCatalogueService* findCatalogue(const std::string& id) {
     for (auto* candidate : services->getServices<service::MusicCatalogueService>())
         if (candidate->getId() == id) return candidate;
     return nullptr;
+}
+
+// Errors go to the info bar, not into the page.
+void showError(const std::string& message) {
+    if (auto* app = BungalowApp::current()) app->showError(message);
 }
 
 const char* noun(Kind kind) {
@@ -69,7 +75,6 @@ void CatalogueView::navigate(const std::string& uri) {
     if (!cached && m_uri.kind == Kind::Recordings && !m_uri.release.empty())
         if (const auto release = EntityStore::instance().releaseById(m_uri.serviceId, m_uri.release))
             for (const auto& track : release->tracks) m_results.recordings.push_back(track.recording);
-    m_error.clear();
     m_state = State::Idle;
     m_latest->store(++m_sequence); // abandons the previous page's fetch
     for (SPTab* tab : this->tabBar->getTabs())
@@ -82,14 +87,18 @@ void CatalogueView::reload() {
     Page& page = *m_pages.front();
     show(m_results, *page.source);
     auto* source = findCatalogue(m_uri.serviceId);
-    page.status->setInnerText(source ? status(source->getName()) : "Catalogue unavailable");
+    page.status->setInnerText(source ? status(source->getName()) : "");
     page.table->invalidate();
     this->pack();
 }
 
 void CatalogueView::fetch() {
     auto* source = findCatalogue(m_uri.serviceId);
-    if (!source) return;
+    if (!source) {
+        showError("Catalogue unavailable");
+        m_state = State::Failed; // asked once, not on every reload
+        return;
+    }
     m_state = State::Loading;
     const std::uint64_t sequence = m_sequence;
     const auto latest = m_latest;
@@ -112,9 +121,9 @@ void CatalogueView::fetch() {
                 EntityStore::instance().storePage(uri.toString(), uri.serviceId, sourceName, *results);
             // Checked on the UI thread, where the view lives and dies.
             if (latest->load() != sequence) return;
-            // A failed fetch keeps the stale page, with the reason in the status line.
+            // A failed fetch keeps the stale page, with the reason in the info bar.
             if (error.empty()) m_results = EntityStore::instance().page(uri.toString()).value_or(*results);
-            m_error = error;
+            if (!error.empty()) showError(error);
             m_state = error.empty() ? State::Loaded : State::Failed;
             refresh();
         });
@@ -122,15 +131,13 @@ void CatalogueView::fetch() {
 }
 
 std::string CatalogueView::status(const std::string& catalogueName) const {
-    if (m_state == State::Loading) return catalogueName + " - loading...";
-    if (m_state == State::Failed) return m_error;
-
     const bool browsing = (m_kind == Kind::Releases && !m_uri.artist.empty()) ||
                           (m_kind == Kind::Recordings && !m_uri.release.empty());
     if (!browsing && m_uri.query.empty())
         return "Search the " + catalogueName + " catalogue for " + noun(m_kind);
     std::string line = catalogueName;
-    if (m_results.size() == 0) line += std::string(" - no ") + noun(m_kind);
+    // Nothing yet isn't nothing while the catalogue is being asked, or when it couldn't be.
+    if (m_results.size() == 0 && m_state == State::Loaded) line += std::string(" - no ") + noun(m_kind);
     if (!browsing) line += " for \"" + m_uri.query + "\"";
     return line;
 }

@@ -222,10 +222,10 @@ SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
     if (const auto release = rowAs<AssembledReleaseEntity>(row)) {
         look.kind = RowLook::Heading;
         look.height = kHeadingHeight;
-        look.title = release->name();
+        if (m_showTitles) look.title = release->name();
         look.image = release->release().coverArt(0);
         // The assembled upc may be a stand-in made of the title, so ask the sources' copies.
-        if (m_linkTitles) {
+        if (m_showTitles) {
             const auto& sources = release->release().sources;
             for (const auto& copy : sources)
                 if (!copy.upc.empty()) { look.titleUri = pageOf(copy); break; }
@@ -235,10 +235,10 @@ SPTableDataSource::RowLook ReleaseDataSource::getRowLook(int row) {
     } else if (const auto version = rowAs<VersionHeadingEntity>(row)) {
         look.kind = RowLook::Heading;
         look.height = kHeadingHeight;
-        look.title = version->name();
+        if (m_showTitles) look.title = version->name();
         look.label = version->source().sourceName;
         look.image = version->cover();
-        if (m_linkTitles) look.titleUri = pageOf(version->source());
+        if (m_showTitles) look.titleUri = pageOf(version->source());
     } else if (const auto spacer = rowAs<SpacerEntity>(row)) {
         look.kind = RowLook::Spacer;
         look.height = spacer->height();

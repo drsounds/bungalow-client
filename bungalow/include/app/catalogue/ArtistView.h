@@ -52,7 +52,7 @@ private:
     ArtistSource librarySource() const;
     std::vector<ArtistSource> sources() const; ///< the library, then what is known of the catalogues
     std::string name(const std::vector<ArtistSource>& sources) const;
-    std::string status(const std::string& name) const;
+    void reportError(const std::string& error);
 
     service::Executor m_background;
     service::Executor m_ui;
@@ -63,11 +63,9 @@ private:
     std::string m_name;                     ///< the library's name for the artist
     std::vector<ArtistSource> m_preliminary; ///< stored releases crediting the name
     std::set<std::string> m_answered;       ///< the catalogues that have answered, by source id
-    std::vector<std::string> m_errors;      ///< "<source>: <error>" of those that couldn't be asked
+    std::string m_errors;                   ///< "<source>: <error>; ..." of those that couldn't be asked
     std::map<std::string, service::MusicCatalogueService*> m_asked; ///< by source id
     std::set<std::string> m_requested;      ///< the tracklists asked for
-    std::size_t m_pending = 0;              ///< the catalogues still being asked
-    std::size_t m_pendingTracklists = 0;
     // The number of the newest navigation; 0 once the view is gone.
     std::shared_ptr<std::atomic<std::uint64_t>> m_latest = std::make_shared<std::atomic<std::uint64_t>>(0);
     std::uint64_t m_sequence = 0;

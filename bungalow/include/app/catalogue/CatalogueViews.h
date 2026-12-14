@@ -54,7 +54,6 @@ private:
     CatalogueUri m_uri;
     CatalogueResults m_results;
     State m_state = State::Idle;
-    std::string m_error;
     // The number of the newest navigation; 0 once the view is gone.
     std::shared_ptr<std::atomic<std::uint64_t>> m_latest = std::make_shared<std::atomic<std::uint64_t>>(0);
     std::uint64_t m_sequence = 0;

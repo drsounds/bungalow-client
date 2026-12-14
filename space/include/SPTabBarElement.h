@@ -27,6 +27,13 @@ public:
     explicit TabBarToolButtonEventArgs(const string& id) : buttonId(id) {}
 };
 
+// ── Title ─────────────────────────────────────────────────────────────────────
+/// A piece of the title at the right of the bar, e.g. an artist's name, a separator or a release's.
+struct SPTabTitlePart {
+    string text;
+    string uri;   ///< what the piece links to, "" for plain text
+};
+
 class SPTab {
 protected:
 public:
@@ -80,11 +87,19 @@ class SPTabBarElement : public SPElement
         void removeToolButton(const string& id);
         vector<SPTabToolButton>& getToolButtons() { return m_toolButtons; }
 
+        // ── The view's title (right-aligned, before the tool buttons) ─────────
+        void setTitle(vector<SPTabTitlePart> parts);
+        void mouseMove(SPObject* sender, SPEventArgs* e);
+
         SPTab *activeTab;
         vector<SPTab *> tabs;
     protected:
     private:
         vector<SPTabToolButton> m_toolButtons;
+        vector<SPTabTitlePart> m_title;
+        vector<pair<sp_rectangle, string>> m_titleLinks; // where the title's links were last painted
+        string titleLinkAt(int x, int y) const;
+        void paintTitle(SPGraphicsContext* g, int left, int right, int y, int height);
 };
 }
 

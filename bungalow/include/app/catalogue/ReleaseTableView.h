@@ -2,6 +2,7 @@
 
 #include "app/catalogue/ReleaseEntities.h"
 #include "app/library/MusicBrowseView.h"
+#include "SPTabBarElement.h"
 
 #include <memory>
 #include <vector>
@@ -30,6 +31,8 @@ protected:
 
     /// Whether a release's menu offers "Go to Release" (the artist view does; the release view is there).
     virtual bool linksToReleases() const { return false; }
+    /// Name the view at the right of the tab bar.
+    void setViewTitle(std::vector<SPTabTitlePart> parts);
     /// The blocks, replacing what was shown.
     void showReleases(std::vector<std::shared_ptr<const AssembledRelease>> releases);
     ReleaseDataSource& releases() { return *m_source; }

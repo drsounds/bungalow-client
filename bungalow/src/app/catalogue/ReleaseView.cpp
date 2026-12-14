@@ -8,6 +8,7 @@
 #include "SPTableElement.h"
 #include "SPTextElement.h"
 
+#include "BungalowApp.h"
 #include "Database.h"
 #include "PlatformUi.h"
 
@@ -68,9 +69,10 @@ void ReleaseView::fetch() {
                 EntityStore::instance().storeRelease(links::releaseUri(upc), *answer);
                 // Checked on the UI thread, where the view lives and dies.
                 if (latest->load() != sequence) return;
-                if (!answer->error.empty()) m_errors.push_back(answer->sourceName + ": " + answer->error);
+                if (!answer->error.empty()) reportError(answer->sourceName + ": " + answer->error);
                 if (m_pending > 0) --m_pending;
                 refresh();
+                if (m_pending == 0 && !m_found && m_errors.empty()) reportError("No release with UPC " + m_upc + " was found");
             });
         });
     }
@@ -85,16 +87,24 @@ void ReleaseView::reload() {
     const auto release = std::make_shared<AssembledRelease>(assembleRelease(m_upc, std::move(sources)));
 
     showReleases({release});
-    this->tabBar->getTabs().front()->name = release->title.empty() ? "Release" : release->title;
-    page().status->setInnerText(status() + (release->empty() && m_pending == 0 ? " - not found" : ""));
+    m_found = !release->empty();
+
+    std::vector<SPTabTitlePart> title;
+    for (const auto& artist : links::creditLinks(release->artist)) {
+        if (!title.empty()) title.push_back({", ", ""});
+        title.push_back({artist.name, artist.uri});
+    }
+    if (!release->title.empty()) {
+        if (!title.empty()) title.push_back({" > ", ""});
+        title.push_back({release->title, ""});
+    }
+    setViewTitle(std::move(title));
     this->pack();
 }
 
-std::string ReleaseView::status() const {
-    const std::string line = "UPC " + m_upc;
-    if (m_pending > 0) return line + " - asking " + std::to_string(m_pending) + " catalogue(s)...";
-    if (!m_errors.empty()) return line + " - " + m_errors.front();
-    return line;
+void ReleaseView::reportError(const std::string& error) {
+    m_errors += (m_errors.empty() ? "" : "; ") + error;
+    if (auto* app = BungalowApp::current()) app->showError(m_errors);
 }
 
 void ReleaseView::onToolButton(const std::string& id) {

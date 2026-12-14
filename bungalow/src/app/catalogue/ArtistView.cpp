@@ -9,6 +9,7 @@
 #include "SPTableElement.h"
 #include "SPTextElement.h"
 
+#include "BungalowApp.h"
 #include "Database.h"
 #include "PlatformUi.h"
 
@@ -56,8 +57,6 @@ void ArtistView::navigate(const std::string& uri) {
     m_artist = *artist;
     m_asked.clear();
     m_requested.clear();
-    m_pending = 0;
-    m_pendingTracklists = 0;
     m_latest->store(++m_sequence); // abandons the previous artist's answers
     m_answered.clear();
     m_errors.clear();
@@ -122,7 +121,6 @@ ArtistSource ArtistView::librarySource() const {
 
 void ArtistView::fetch() {
     const auto catalogues = m_catalogues ? m_catalogues() : std::vector<service::MusicCatalogueService*>();
-    m_pending = catalogues.size();
     const std::uint64_t sequence = m_sequence;
     const ArtistRef artist = m_artist;
     // A key the library made up is nothing a catalogue knows; its name is.
@@ -143,8 +141,7 @@ void ArtistView::fetch() {
                 // Checked on the UI thread, where the view lives and dies.
                 if (latest->load() != sequence) return;
                 if (answer->error.empty()) m_answered.insert(answer->sourceId);
-                else m_errors.push_back(answer->sourceName + ": " + answer->error);
-                if (m_pending > 0) --m_pending;
+                else reportError(answer->sourceName + ": " + answer->error);
                 requestTracklists();
                 refresh();
             });
@@ -162,7 +159,6 @@ void ArtistView::requestTracklists() {
             const auto asked = m_asked.find(copy.sourceId);
             if (asked == m_asked.end()) continue;
             m_requested.insert(key);
-            ++m_pendingTracklists;
             auto* catalogue = asked->second;
             const auto latest = m_latest;
             const service::Executor ui = m_ui;
@@ -178,7 +174,6 @@ void ArtistView::requestTracklists() {
                     // A failed request has no tracks, which keeps those known before.
                     EntityStore::instance().storeListedRelease(*fetched);
                     if (latest->load() != sequence) return;
-                    if (m_pendingTracklists > 0) --m_pendingTracklists;
                     refresh();
                 });
             });
@@ -193,7 +188,12 @@ std::string ArtistView::name(const std::vector<ArtistSource>& sources) const {
     for (const auto& source : sources)
         for (const auto& release : source.releases)
             if (!release.artist.empty()) return release.artist;
-    return m_artist.value;
+    return ""; // an identifier isn't a name
+}
+
+void ArtistView::reportError(const std::string& error) {
+    m_errors += (m_errors.empty() ? "" : "; ") + error;
+    if (auto* app = BungalowApp::current()) app->showError(m_errors);
 }
 
 void ArtistView::reload() {
@@ -203,16 +203,8 @@ void ArtistView::reload() {
         blocks.push_back(std::make_shared<AssembledRelease>(assembleGroup(group, {})));
     showReleases(std::move(blocks));
 
-    page().status->setInnerText(status(name(known)));
+    setViewTitle({{name(known), ""}});
     this->pack();
-}
-
-std::string ArtistView::status(const std::string& name) const {
-    std::string line = name;
-    if (m_pending > 0) return line + " - asking " + std::to_string(m_pending) + " catalogue(s)...";
-    if (m_pendingTracklists > 0) return line + " - loading " + std::to_string(m_pendingTracklists) + " tracklist(s)...";
-    if (!m_errors.empty()) return line + " - " + m_errors.front();
-    return line;
 }
 
 void ArtistView::onToolButton(const std::string& id) {

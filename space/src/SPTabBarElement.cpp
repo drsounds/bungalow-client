@@ -89,6 +89,7 @@ SPTabBarElement::SPTabBarElement(SPElement *parent)
 	this->setTagName("tabbar");
     //ctor
     this->addEventListener(string("mousedown"), SPCallback(&SPTabBarElement::mouseDown), this, this);
+    this->addEventListener(string("mousemove"), SPCallback(&SPTabBarElement::mouseMove), this, this);
     std::vector<SPObserver *> observers = this->observers;
 }
 
@@ -102,8 +103,80 @@ void SPTabBarElement::removeToolButton(const string& id) {
                        [&id](const SPTabToolButton& b) { return b.id == id; }),
         m_toolButtons.end());
 }
+void SPTabBarElement::setTitle(vector<SPTabTitlePart> parts) {
+    m_title = std::move(parts);
+    m_titleLinks.clear();
+    this->invalidate();
+}
+
+string SPTabBarElement::titleLinkAt(int x, int y) const {
+    for (const auto& link : m_titleLinks) {
+        const sp_rectangle& r = link.first;
+        if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) return link.second;
+    }
+    return "";
+}
+
+void SPTabBarElement::mouseMove(SPObject* sender, SPEventArgs *e) {
+    SPMouseEventArgs *me = (SPMouseEventArgs *)e;
+    const string link = titleLinkAt(me->getX(), me->getY());
+    if (!link.empty()) this->claimLinkHover(link);
+}
+
+// Draws the title against @p right; what doesn't fit after @p left is cut from the longest piece.
+void SPTabBarElement::paintTitle(SPGraphicsContext *g, int left, int right, int y, int height) {
+    m_titleLinks.clear();
+    if (m_title.empty()) return;
+    const SPFontStyle font = this->getFontStyle();
+    const int room = right - left;
+    vector<string> texts;
+    vector<int> widths;
+    int total = 0;
+    for (const auto& part : m_title) {
+        texts.push_back(part.text);
+        widths.push_back(g->measureString(part.text, font).width);
+        total += widths.back();
+    }
+    while (total > room) {
+        size_t longest = 0;
+        for (size_t i = 1; i < texts.size(); ++i)
+            if (widths[i] > widths[longest]) longest = i;
+        string& text = texts[longest];
+        if (text.size() <= 3) return; // no room worth drawing in
+        size_t cut = text.size() - 1;
+        if (text.compare(text.size() - 3, 3, "...") == 0) cut = text.size() - 4;
+        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut; // whole UTF-8 characters
+        text = text.substr(0, cut) + "...";
+        total -= widths[longest];
+        widths[longest] = g->measureString(text, font).width;
+        total += widths[longest];
+    }
+
+    const SPColor fg = this->getForegroundColor();
+    const int lineH = g->measureString("Ag", font).height;
+    const int top = y + (height / 2) - (lineH / 2) - 2;
+    int x = right - total;
+    for (size_t i = 0; i < texts.size(); ++i) {
+        g->drawString(texts[i], font, fg.lighten(-10), x, top + 1, widths[i], lineH);
+        g->drawString(texts[i], font, fg, x, top, widths[i], lineH);
+        const string& uri = m_title[i].uri;
+        if (!uri.empty()) {
+            if (uri == m_hoverLinkUri) g->fillRectangle(x, top + lineH - 1, widths[i], 1, fg);
+            m_titleLinks.push_back({{x, top, widths[i], lineH, 0}, uri});
+        }
+        x += widths[i];
+    }
+}
+
 void SPTabBarElement::mouseDown(SPObject* sender, SPEventArgs *e) {
     SPMouseEventArgs *me = (SPMouseEventArgs *)e;
+    if (me->getButton() == 0) {
+        const string link = titleLinkAt(me->getX(), me->getY());
+        if (!link.empty()) {
+            this->activateLink(link);
+            return;
+        }
+    }
     SPTabBarElement *tabBar = this;
     int x = me->getX();
     SPFontStyle font = tabBar->getFontStyle();
@@ -172,8 +245,8 @@ void SPTabBarElement::paint(int x, int y, int width, int height, SPGraphicsConte
     }
 
     // ── Tool buttons (right → left) ───────────────────────────────────────────
+    int toolRight = x + width;
     if (!m_toolButtons.empty()) {
-        int toolRight = x + width;
         for (auto it = m_toolButtons.rbegin(); it != m_toolButtons.rend(); ++it) {
             sp_rectangle sz = g->measureString(it->label, this->getFontStyle());
             int btnW = it->label.empty() ? height : 8 + sz.width + 8;
@@ -190,6 +263,8 @@ void SPTabBarElement::paint(int x, int y, int width, int height, SPGraphicsConte
             toolRight = btnX;
         }
     }
+
+    paintTitle(g, x + left + 12, toolRight - 12, y, height);
 }
 
 
