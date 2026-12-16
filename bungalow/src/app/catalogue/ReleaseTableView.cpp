@@ -43,11 +43,11 @@ SourceRelease libraryRelease(const MusicEntityRepository& library, const std::st
 }
 
 ReleaseTableView::ReleaseTableView(SPElement* parent, Database* db, const std::string& pageTitle,
-                                   const std::string& pageUri)
+                                   const std::string& pageUri, bool withStatus)
     : MusicBrowseView(parent, db) {
     auto source = std::make_unique<ReleaseDataSource>();
     m_source = source.get();
-    Page& added = addPage("releases", pageTitle, pageUri, std::move(source)); // titled in the tab bar
+    Page& added = addPage("releases", pageTitle, pageUri, std::move(source), withStatus); // titled in the tab bar
     added.table->fullView = false; // the blocks end where the releases do
     // The table is as tall as its blocks and the page around it scrolls.
     added.table->autoHeight = true;

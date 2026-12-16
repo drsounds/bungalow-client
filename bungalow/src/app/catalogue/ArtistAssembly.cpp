@@ -112,6 +112,28 @@ AssembledRelease assembleGroup(const ReleaseGroup& group,
     return assembleRelease(group.upc.empty() ? group.key : group.upc, std::move(copies));
 }
 
+std::optional<AssembledRelease> completeRelease(const ReleaseGroup& group, const Tracklists& fetched,
+                                                const std::set<std::string>& askable, bool allListed, bool shown) {
+    ReleaseGroup ready = group;
+    ready.copies.clear();
+    for (const auto& copy : group.copies) {
+        if (copy.library && !allListed && !shown) return std::nullopt;
+        SourceRelease filled = copy;
+        if (!copy.library) {
+            const auto known = fetched.find(trackKey(copy));
+            if (known != fetched.end()) {
+                // A request that got nothing keeps the tracks known before.
+                if (!known->second.empty()) filled.tracks = known->second;
+            } else if (filled.tracks.empty() && !copy.releaseId.empty() && askable.count(copy.sourceId) && !shown) {
+                return std::nullopt;
+            }
+        }
+        if (!filled.tracks.empty()) ready.copies.push_back(std::move(filled));
+    }
+    if (ready.copies.empty()) return std::nullopt;
+    return assembleGroup(ready, {});
+}
+
 ArtistSource fetchArtistSource(service::MusicCatalogueService& catalogue, const ArtistRef& artist,
                                const std::string& knownName, const std::string& knownIsni, int limit) {
     using Catalogue = service::MusicCatalogueService;

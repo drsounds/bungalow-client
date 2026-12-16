@@ -45,6 +45,10 @@ namespace space {
         return "table";
     }
     void SPTableElement::paint(int x, int y, SPGraphicsContext *g) {
+        // Sized to the rows before anything is measured, and drawn in this same frame: a frame
+        // left blank while the table is resized shows as a flicker whenever rows arrive.
+        refreshHeights();
+        if (autoHeight) fitHeight();
         std::vector<SPNode *> children = this->getChildNodes();
         x += this->getX() ;
         y += this->getY();
@@ -68,9 +72,6 @@ namespace space {
         if (columnY < 60) {
             columnY = this->getParentElement()->getAbsoluteBounds().y + 1;
         }
-        refreshHeights();
-        if (autoHeight && fitHeight()) return; // laid out again; painted on the next frame
-
         const bool isDark = (this->getColorScheme() == SP_COLOR_SCHEME_DARK);
         const bool showHeader = dataSource->showsColumnHeader();
         const int headerH = showHeader ? kRowH : 0;
@@ -307,7 +308,7 @@ namespace space {
         if (wanted == getHeight()) return false;
         setHeight(wanted);
         getParentElement()->pack();
-        invalidate();
+        getParentElement()->invalidate(); // beyond the old bounds too, when the table grew
         return true;
     }
 

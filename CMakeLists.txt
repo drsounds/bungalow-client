@@ -500,6 +500,10 @@ if(BUILD_TESTING)
     target_link_libraries(bungalow-uri-store-test PRIVATE nlohmann_json::nlohmann_json)
     add_test(NAME bungalow-uri-store-test COMMAND bungalow-uri-store-test)
 
+    add_executable(bungalow-table-element-test space/tests/SPTableElementTest.cpp)
+    target_link_libraries(bungalow-table-element-test PRIVATE space)
+    add_test(NAME bungalow-table-element-test COMMAND bungalow-table-element-test)
+
     add_executable(bungalow-rich-text-test
         space/tests/SPRichTextTest.cpp
         space/src/SPRichText.cpp)

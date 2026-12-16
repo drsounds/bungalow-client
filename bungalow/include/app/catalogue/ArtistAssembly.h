@@ -3,7 +3,9 @@
 #include "app/catalogue/ReleaseAssembly.h"
 
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -63,6 +65,17 @@ AssembledRelease assembleGroup(const ReleaseGroup& group,
 
 /// The key a catalogue copy's tracks are kept under.
 std::string trackKey(const SourceRelease& copy);
+
+/// The tracklists that have come back, by trackKey(); empty for one that couldn't be had.
+using Tracklists = std::map<std::string, std::vector<SourceTrack>>;
+
+/// The release as a list shows it: assembled from the copies that have tracks, or nothing while
+/// there is more to come or when no copy has any. A copy without tracks is waited for when its
+/// source is one of @p askable and its tracklist isn't in @p fetched. A release the library has
+/// also waits until @p allListed says every catalogue has listed its releases, as the library may
+/// hold only some of the tracks. A release already @p shown waits for nothing, so it stays.
+std::optional<AssembledRelease> completeRelease(const ReleaseGroup& group, const Tracklists& fetched,
+                                                const std::set<std::string>& askable, bool allListed, bool shown);
 
 /// Asks @p catalogue for the artist and their releases, up to @p limit. Blocks. A catalogue that can't
 /// be asked reports why. A known name or ISNI (from the library) is asked by when the uri gives none.

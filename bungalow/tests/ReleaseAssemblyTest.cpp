@@ -244,6 +244,33 @@ void testAssembleGroup() {
           "the catalogue's tracks join once they are known");
 }
 
+void testCompleteRelease() {
+    auto library = artistSource("library", {copy("Heroes", "111", "1977")}, true);
+    library.releases[0].tracks = {track("Heroes", "Bowie", "", 1)};
+    auto brainz = artistSource("musicbrainz", {copy("Heroes", "111", "1977", "mb1")});
+    const auto both = groupReleases({library, brainz})[0];
+    const auto alone = groupReleases({brainz})[0];
+    const std::set<std::string> askable = {"musicbrainz"};
+    Tracklists fetched;
+
+    check(!completeRelease(alone, fetched, askable, true, false), "a release waits for its tracks");
+    check(!completeRelease(both, fetched, askable, true, false), "also one the library has some of");
+    const auto shown = completeRelease(both, fetched, askable, true, true);
+    check(shown && shown->sources.size() == 1, "a shown release stays, without the copy still to come");
+
+    fetched["musicbrainz|mb1"] = {track("Heroes", "Bowie"), track("Moss Garden", "Bowie")};
+    const auto complete = completeRelease(both, fetched, askable, true, false);
+    check(complete && complete->tracks.size() == 2 && complete->sources.size() == 2, "it shows once they are in");
+    check(!completeRelease(both, fetched, askable, false, false), "the library's waits for the catalogues' listings");
+    check(completeRelease(alone, fetched, askable, false, false).has_value(), "a catalogue's own does not");
+
+    fetched["musicbrainz|mb1"].clear();
+    check(!completeRelease(alone, fetched, askable, true, false), "a release without tracks isn't shown");
+    const auto partly = completeRelease(both, fetched, askable, true, false);
+    check(partly && partly->sources.size() == 1, "a copy whose tracks couldn't be had is left out");
+    check(!completeRelease(alone, {}, {}, true, false), "nor one nobody can be asked about");
+}
+
 } // namespace
 
 void testNormalizeUri() {
@@ -379,6 +406,7 @@ int main() {
     testLinks();
     testGroupReleases();
     testAssembleGroup();
+    testCompleteRelease();
     if (failures) {
         std::cerr << failures << " check(s) failed\n";
         return 1;

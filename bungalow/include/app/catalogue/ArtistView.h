@@ -23,9 +23,10 @@ namespace catalogue {
 /// title), each laid out as in the release view: a heading with its cover and its tracks, opening to
 /// the sources' copies. The artist's names in the app link here.
 ///
-/// The library and what the EntityStore already knows show at once; the catalogues are stored there
-/// as they answer on the background executor, and their tracklists, a request each, follow, newest
-/// releases first and up to kMaxTracklists.
+/// A release shows once all its tracks are in (completeRelease), so what the EntityStore already
+/// knows shows at once. The catalogues are stored there as they answer on the background executor,
+/// and their tracklists, a request each, follow: first those of the releases without tracks, newest
+/// first, then up to kMaxTracklists of the known ones again.
 class ArtistView final : public ReleaseTableView {
 public:
     ArtistView(SPElement* parent, Database* db, service::Executor background, service::Executor ui,
@@ -36,7 +37,7 @@ public:
     void navigate(const std::string& uri) override;
     std::string getType() override { return "artistview"; }
 
-    /// Catalogue releases whose tracks are asked for.
+    /// Catalogue releases whose known tracks are asked for again.
     static constexpr int kMaxTracklists = 40;
     /// Releases asked of each catalogue.
     static constexpr int kReleaseLimit = 100;
@@ -66,6 +67,10 @@ private:
     std::string m_errors;                   ///< "<source>: <error>; ..." of those that couldn't be asked
     std::map<std::string, service::MusicCatalogueService*> m_asked; ///< by source id
     std::set<std::string> m_requested;      ///< the tracklists asked for
+    Tracklists m_fetched;                   ///< those that have come back
+    std::set<std::string> m_failed;         ///< the catalogues that couldn't list the releases, by source id
+    std::set<std::string> m_shown;          ///< keys of the release groups shown
+    int m_refreshed = 0;                    ///< known tracklists asked for again
     // The number of the newest navigation; 0 once the view is gone.
     std::shared_ptr<std::atomic<std::uint64_t>> m_latest = std::make_shared<std::atomic<std::uint64_t>>(0);
     std::uint64_t m_sequence = 0;

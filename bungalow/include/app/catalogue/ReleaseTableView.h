@@ -21,7 +21,8 @@ SourceRelease libraryRelease(const MusicEntityRepository& library, const std::st
 /// whose rows play, save and open like the library's tracks. Read-only: nothing is deleted here.
 class ReleaseTableView : public views::MusicBrowseView {
 public:
-    ReleaseTableView(SPElement* parent, Database* db, const std::string& pageTitle, const std::string& pageUri);
+    ReleaseTableView(SPElement* parent, Database* db, const std::string& pageTitle, const std::string& pageUri,
+                     bool withStatus = false);
 
 protected:
     void onActivate(Page& page, int row) override;

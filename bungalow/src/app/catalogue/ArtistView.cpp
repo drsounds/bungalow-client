@@ -35,7 +35,7 @@ std::string storeUri(const ArtistRef& artist) {
 
 ArtistView::ArtistView(SPElement* parent, Database* db, service::Executor background, service::Executor ui,
                        std::function<std::vector<service::MusicCatalogueService*>()> catalogues)
-    : ReleaseTableView(parent, db, "Releases", "bungalow:isni"),
+    : ReleaseTableView(parent, db, "Releases", "bungalow:isni", true),
       m_background(std::move(background)),
       m_ui(std::move(ui)),
       m_catalogues(std::move(catalogues)) {
@@ -57,6 +57,10 @@ void ArtistView::navigate(const std::string& uri) {
     m_artist = *artist;
     m_asked.clear();
     m_requested.clear();
+    m_fetched.clear();
+    m_failed.clear();
+    m_shown.clear();
+    m_refreshed = 0;
     m_latest->store(++m_sequence); // abandons the previous artist's answers
     m_answered.clear();
     m_errors.clear();
@@ -86,6 +90,7 @@ void ArtistView::navigate(const std::string& uri) {
     m_preliminary = EntityStore::instance().releasesByCredit(m_artist.kind == ArtistRef::Name ? m_artist.value
                                                                                              : m_name);
     fetch();
+    requestTracklists(); // for the releases already known but not their tracks
     MusicBrowseView::navigate(uri);
 }
 
@@ -141,7 +146,10 @@ void ArtistView::fetch() {
                 // Checked on the UI thread, where the view lives and dies.
                 if (latest->load() != sequence) return;
                 if (answer->error.empty()) m_answered.insert(answer->sourceId);
-                else reportError(answer->sourceName + ": " + answer->error);
+                else {
+                    m_failed.insert(answer->sourceId);
+                    reportError(answer->sourceName + ": " + answer->error);
+                }
                 requestTracklists();
                 refresh();
             });
@@ -151,32 +159,39 @@ void ArtistView::fetch() {
 
 void ArtistView::requestTracklists() {
     const std::uint64_t sequence = m_sequence;
-    for (const auto& group : groupReleases(sources())) {
-        for (const auto& copy : group.copies) {
-            const std::string key = trackKey(copy);
-            if (copy.library || copy.releaseId.empty() || m_requested.count(key)) continue;
-            if (static_cast<int>(m_requested.size()) >= kMaxTracklists) return;
-            const auto asked = m_asked.find(copy.sourceId);
-            if (asked == m_asked.end()) continue;
-            m_requested.insert(key);
-            auto* catalogue = asked->second;
-            const auto latest = m_latest;
-            const service::Executor ui = m_ui;
-            m_background([this, catalogue, copy, sequence, latest, ui] {
-                if (latest->load() != sequence) return;
-                auto fetched = std::make_shared<SourceRelease>(copy);
-                try {
-                    fetchTracks(*catalogue, *fetched);
-                } catch (const std::exception&) {
-                    fetched->tracks.clear(); // the release shows without tracks
-                }
-                ui([this, sequence, latest, fetched] {
-                    // A failed request has no tracks, which keeps those known before.
-                    EntityStore::instance().storeListedRelease(*fetched);
+    const std::vector<ReleaseGroup> groups = groupReleases(sources());
+    // The releases that can't show yet come first; the rest is only asked for again, up to a limit.
+    for (const bool refreshing : {false, true}) {
+        for (const auto& group : groups) {
+            for (const auto& copy : group.copies) {
+                const std::string key = trackKey(copy);
+                if (copy.library || copy.releaseId.empty() || m_requested.count(key)) continue;
+                if (copy.tracks.empty() == refreshing) continue;
+                if (refreshing && m_refreshed >= kMaxTracklists) return;
+                const auto asked = m_asked.find(copy.sourceId);
+                if (asked == m_asked.end()) continue;
+                m_requested.insert(key);
+                if (refreshing) ++m_refreshed;
+                auto* catalogue = asked->second;
+                const auto latest = m_latest;
+                const service::Executor ui = m_ui;
+                m_background([this, catalogue, copy, key, sequence, latest, ui] {
                     if (latest->load() != sequence) return;
-                    refresh();
+                    auto fetched = std::make_shared<SourceRelease>(copy);
+                    try {
+                        fetchTracks(*catalogue, *fetched);
+                    } catch (const std::exception&) {
+                        fetched->tracks.clear(); // the release goes without this copy's tracks
+                    }
+                    ui([this, key, sequence, latest, fetched] {
+                        // A failed request has no tracks, which keeps those known before.
+                        EntityStore::instance().storeListedRelease(*fetched);
+                        if (latest->load() != sequence) return;
+                        m_fetched[key] = fetched->tracks;
+                        refresh();
+                    });
                 });
-            });
+            }
         }
     }
 }
@@ -198,9 +213,28 @@ void ArtistView::reportError(const std::string& error) {
 
 void ArtistView::reload() {
     const std::vector<ArtistSource> known = sources();
+    std::set<std::string> askable;
+    for (const auto& asked : m_asked) askable.insert(asked.first);
+    // A catalogue has listed its releases when it answers, or did on an earlier visit.
+    const bool allListed = std::all_of(askable.begin(), askable.end(), [&](const std::string& id) {
+        return m_answered.count(id) || m_failed.count(id) ||
+               std::any_of(known.begin(), known.end(), [&](const ArtistSource& source) {
+                   // The preliminary stand-ins have no artist id.
+                   return source.sourceId == id && !source.artistId.empty();
+               });
+    });
     std::vector<std::shared_ptr<const AssembledRelease>> blocks;
-    for (const auto& group : groupReleases(known))
-        blocks.push_back(std::make_shared<AssembledRelease>(assembleGroup(group, {})));
+    for (const auto& group : groupReleases(known)) {
+        auto release = completeRelease(group, m_fetched, askable, allListed, m_shown.count(group.key) > 0);
+        if (!release) continue;
+        m_shown.insert(group.key);
+        blocks.push_back(std::make_shared<AssembledRelease>(std::move(*release)));
+    }
+    const bool loading = !allListed || std::any_of(m_requested.begin(), m_requested.end(),
+                                                   [&](const std::string& key) { return !m_fetched.count(key); });
+    const bool waiting = blocks.empty() && loading;
+    page().status->setInnerText(waiting ? "Loading releases\xE2\x80\xA6" : "");
+    page().status->setHeight(waiting ? 28 : 0);
     showReleases(std::move(blocks));
 
     setViewTitle({{name(known), ""}});
