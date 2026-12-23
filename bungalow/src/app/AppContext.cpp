@@ -26,6 +26,11 @@ service::ServiceManager* serviceManager() {
     return app ? &app->getServiceManager() : nullptr;
 }
 
+plugin::PluginManager* pluginManager() {
+    auto* app = BungalowApp::current();
+    return app ? app->getPluginManager() : nullptr;
+}
+
 service::Executor catalogueExecutor() {
     return [](std::function<void()> task) {
         if (auto* app = BungalowApp::current())

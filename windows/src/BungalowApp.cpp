@@ -207,6 +207,8 @@ space::ui::MainWindow* BungalowApp::initialize(space::Space* spaceInstance, spac
     // Plugins: libraries beside the application and ones the user installed.
     // Their services join the built-in ones and are started right away.
     m_plugins = std::make_unique<space::plugin::PluginManager>(m_services, ui);
+    // Where the settings that plugins declare in their manifests are kept.
+    m_plugins->setSettingsFile(space::views::ConfigView::getSettingsPath());
     m_plugins->loadDirectory(std::filesystem::path(resourcesDir) / "Apps", space::plugin::PluginSource::AppDir);
     m_plugins->loadDirectory(std::filesystem::path(space::platform::homeDir()) / "Bungalow",
                              space::plugin::PluginSource::External);

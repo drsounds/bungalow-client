@@ -13,6 +13,7 @@
 
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -347,7 +348,115 @@ void testCataloguePlugin() {
           "disabling removes the catalogue");
 }
 
+/// A plugin that reads its settings in OnActivate and keeps them for later.
+class SettingsApplication final : public ComObject<IApplication> {
+public:
+    Result BUNGALOW_CALL GetId(IString** out) override { return returnString("test.settings", out); }
+    Result BUNGALOW_CALL GetName(IString** out) override { return returnString("Settings", out); }
+    Result BUNGALOW_CALL GetVersion(IString** out) override { return returnString("1.0.0", out); }
+    Result BUNGALOW_CALL OnActivate(IApplicationContext* context) override {
+        queried = context->QueryInterface(IID_IApplicationSettings, reinterpret_cast<void**>(settings.put()));
+        return kOk;
+    }
+    Result BUNGALOW_CALL OnDeactivate() override { return kOk; }
+
+    Result                       queried = kFail;
+    ComPtr<IApplicationSettings> settings;
+};
+
+std::string readString(IApplicationSettings* s, const char* key, Result* result = nullptr) {
+    ComPtr<IString> out;
+    const Result r = s->GetString(key, out.put());
+    if (result) *result = r;
+    return toStd(out.get());
+}
+
+/// App settings: declared in a manifest beside the plugin, stored in the host's
+/// settings file, read by the plugin through IApplicationSettings.
+void testAppSettings() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "bungalow-app-settings-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path settingsFile = dir / "settings.json";
+    const fs::path pluginFile = dir / "settingsplugin.dll"; // never loaded: addApplication takes the path only
+    {
+        std::ofstream manifest(dir / "settingsplugin.json");
+        manifest << R"({"settings": [
+            {"key": "url", "title": "URL", "description": "Where", "default": "ws://localhost:1"},
+            {"key": "secret", "type": "secret"},
+            {"key": "retries", "type": "int", "default": 3},
+            {"key": "loud", "type": "bool", "default": true},
+            {"key": "url", "type": "string", "default": "duplicate"},
+            {"key": "odd", "type": "colour"},
+            {"type": "string"},
+            {"key": "wrong", "type": "int", "default": "text"}]})";
+    }
+    {
+        std::ofstream file(settingsFile);
+        file << R"({"theme": "dark", "apps": {"other.app": {"url": "elsewhere"}}})";
+    }
+
+    UiQueue ui;
+    ServiceManager services;
+    PluginManager plugins(services, ui.executor());
+    plugins.setSettingsFile(settingsFile);
+    auto app = make<SettingsApplication>();
+    std::string error;
+    check(plugins.addApplication(ComPtr<IApplication>(app.get()), &error, PluginSource::External, pluginFile),
+          "a plugin with a manifest activates");
+    check(succeeded(app->queried) && app->settings, "its context answers IApplicationSettings");
+
+    const auto info = plugins.plugins();
+    check(info.size() == 1 && info[0].settings.size() == 5, "the manifest's valid settings are listed, bad ones skipped");
+    if (info.size() != 1 || info[0].settings.size() != 5 || !app->settings) return;
+    check(info[0].settings[0].key == "url" && info[0].settings[0].title == "URL" &&
+              info[0].settings[0].description == "Where" && info[0].settings[1].title == "secret" &&
+              info[0].settings[1].type == SettingDefinition::Type::Secret,
+          "with titles, descriptions and types");
+    check(info[0].settings[4].key == "wrong" && info[0].settings[4].defaultValue.is_null(),
+          "a default of the wrong type is dropped");
+
+    IApplicationSettings* s = app->settings.get();
+    Result r = kFail;
+    check(readString(s, "url", &r) == "ws://localhost:1" && r == kOk, "an unset setting gives its default");
+    check(readString(s, "secret", &r).empty() && r == kFalse, "no default and no value gives kFalse");
+    int32_t number = -1, flag = -1;
+    check(s->GetInt("retries", &number) == kOk && number == 3, "ints have defaults too");
+    check(s->GetBool("loud", &flag) == kOk && flag == 1, "and bools");
+    check(s->GetInt("nope", &number) == kInvalidArg && s->GetInt("url", &number) == kInvalidArg &&
+              failed(s->GetString("retries", nullptr)),
+          "an unknown key or the wrong type is refused");
+
+    // What the user saves is seen by the next read, and nothing else in the file is lost.
+    AppSettingsStore store(settingsFile);
+    check(store.set("test.settings", "url", "ws://example:9") && store.set("test.settings", "retries", 7) &&
+              store.set("test.settings", "loud", false) && store.set("test.settings", "secret", 5),
+          "the store writes settings");
+    check(readString(s, "url") == "ws://example:9", "a saved string replaces the default");
+    check(s->GetInt("retries", &number) == kOk && number == 7, "a saved int");
+    check(s->GetBool("loud", &flag) == kOk && flag == 0, "a saved bool");
+    check(readString(s, "secret", &r).empty() && r == kFalse, "a stored value of the wrong type is ignored");
+    check(store.get("other.app", "url") == "elsewhere", "another plugin's values are separate");
+    {
+        std::ifstream in(settingsFile);
+        const auto saved = nlohmann::json::parse(in, nullptr, false);
+        check(saved.is_object() && saved.value("theme", "") == "dark", "the rest of the settings file survives");
+    }
+    check(store.reset("test.settings", "url") && readString(s, "url") == "ws://localhost:1",
+          "resetting brings the default back");
+
+    // The object outlives the activation.
+    check(plugins.setEnabled("test.settings", false), "the plugin can be disabled");
+    check(readString(s, "url") == "ws://localhost:1", "and its settings object still answers");
+    app->settings.reset();
+
+    plugins.unloadAll();
+    fs::remove_all(dir);
+}
+
 int main() {
+    testAppSettings();
     testCataloguePlugin();
     testComObject();
     testManagerInProcess();

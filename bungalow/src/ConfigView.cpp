@@ -8,6 +8,7 @@
 #include "app/musicbrainz/MusicBrainzService.h"
 #include "app/mopidy/MopidyMusicService.h"
 #include "service/ServiceManager.h"
+#include "plugin/PluginManager.h"
 #include "SPEventArgs.h"
 #include "SPWindowElement.h"
 #include "SPColor.h"
@@ -403,6 +404,37 @@ ConfigView::ConfigView(SPElement *parent) : SPViewElement(parent) {
     m_mopidyCommandInput->setHeight(28);
     this->appendChild(m_mopidyCommandInput);
 
+    // ── Apps section ───────────────────────────────────────────────────────
+    // The settings that plugins declare in their manifests.
+    if (auto* plugins = app::pluginManager()) {
+        for (const plugin::PluginInfo& info : plugins->plugins()) {
+            if (info.settings.empty()) continue;
+            makeLabel(this, info.name, 24);
+            for (const plugin::SettingDefinition& setting : info.settings) {
+                AppSettingRow row;
+                row.appId = info.id;
+                row.key = setting.key;
+                row.title = setting.title;
+                row.type = static_cast<int>(setting.type);
+                makeLabel(this, setting.description.empty() ? setting.title
+                                                            : setting.title + " (" + setting.description + ")", 20);
+                if (setting.type == plugin::SettingDefinition::Type::Bool) {
+                    row.toggle = makeButton(this, setting.title, 260, 28);
+                    row.toggle->addEventListener(
+                        "click",
+                        reinterpret_cast<SPCallback>(&ConfigView::onAppSettingClicked),
+                        this, row.toggle
+                    );
+                } else {
+                    row.input = new SPInputElement(this);
+                    row.input->setHeight(28);
+                    this->appendChild(row.input);
+                }
+                m_appSettings.push_back(std::move(row));
+            }
+        }
+    }
+
     loadSettings();
 }
 
@@ -706,6 +738,86 @@ void ConfigView::loadSettings() {
         for (ServiceToggle& toggle : m_serviceToggles)
             toggle.pending = services->isEnabled(toggle.id);
     updateServiceButtons();
+    loadAppSettings();
+}
+
+/// The effective value of each app setting: what the user saved, else the default.
+void ConfigView::loadAppSettings() {
+    auto* plugins = app::pluginManager();
+    if (!plugins || m_appSettings.empty()) return;
+    const plugin::AppSettingsStore store(plugins->settingsFile());
+    const auto infos = plugins->plugins();
+    for (AppSettingRow& row : m_appSettings) {
+        nlohmann::json value = store.get(row.appId, row.key);
+        // The default, for a value that is not there or not of the declared type.
+        const plugin::SettingDefinition* definition = nullptr;
+        for (const plugin::PluginInfo& info : infos) {
+            if (info.id != row.appId) continue;
+            for (const plugin::SettingDefinition& d : info.settings)
+                if (d.key == row.key) definition = &d;
+        }
+        const auto type = static_cast<plugin::SettingDefinition::Type>(row.type);
+        const bool fits =
+            (type == plugin::SettingDefinition::Type::Bool && value.is_boolean()) ||
+            (type == plugin::SettingDefinition::Type::Int && value.is_number_integer()) ||
+            ((type == plugin::SettingDefinition::Type::String || type == plugin::SettingDefinition::Type::Secret) &&
+             value.is_string());
+        if (!fits) value = definition ? definition->defaultValue : nlohmann::json();
+
+        if (row.toggle) {
+            row.pending = value.is_boolean() && value.get<bool>();
+        } else if (row.input) {
+            row.input->setValue(value.is_string() ? value.get<string>()
+                                : value.is_number_integer() ? std::to_string(value.get<std::int64_t>())
+                                                            : string());
+        }
+    }
+    updateAppSettingButtons();
+}
+
+/// Puts the app settings into `root` ("apps" -> plugin id -> key). An empty field
+/// removes the value, so the plugin's default applies again.
+void ConfigView::saveAppSettings(nlohmann::json& root) {
+    if (m_appSettings.empty()) return;
+    if (!root["apps"].is_object()) root["apps"] = nlohmann::json::object();
+    nlohmann::json& apps = root["apps"];
+    for (const AppSettingRow& row : m_appSettings) {
+        if (!apps[row.appId].is_object()) apps[row.appId] = nlohmann::json::object();
+        nlohmann::json& entry = apps[row.appId];
+        if (row.toggle) {
+            entry[row.key] = row.pending;
+            continue;
+        }
+        if (!row.input) continue;
+        const string text = row.input->getValue();
+        if (text.empty()) {
+            entry.erase(row.key);
+        } else if (static_cast<plugin::SettingDefinition::Type>(row.type) == plugin::SettingDefinition::Type::Int) {
+            try {
+                size_t used = 0;
+                const long long number = std::stoll(text, &used);
+                if (used == text.size()) entry[row.key] = number; // anything else is not saved
+            } catch (...) {}
+        } else {
+            entry[row.key] = text;
+        }
+    }
+}
+
+void ConfigView::updateAppSettingButtons() {
+    for (const AppSettingRow& row : m_appSettings)
+        if (row.toggle) applyToggleButton(row.toggle, row.pending, row.title + ": On", row.title + ": Off");
+}
+
+int ConfigView::onAppSettingClicked(SPObject* sender, SPEventArgs* /*e*/) {
+    for (AppSettingRow& row : m_appSettings) {
+        if (static_cast<SPObject*>(row.toggle) != sender) continue;
+        row.pending = !row.pending;
+        break;
+    }
+    updateAppSettingButtons();
+    this->invalidate();
+    return 0;
 }
 
 void ConfigView::saveSettings() {
@@ -768,6 +880,7 @@ void ConfigView::saveSettings() {
             services[toggle.id] = toggle.pending;
         obj["services"] = std::move(services);
     }
+    saveAppSettings(obj);
 
     std::ofstream file(getSettingsPath());
     if (file.is_open()) {

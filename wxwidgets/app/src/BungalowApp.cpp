@@ -180,6 +180,7 @@ bool BungalowApp::OnInit(){
     // Plugins: libraries beside the application and ones the user installed.
     // Their services join the built-in ones and are started right away.
     m_plugins = std::make_unique<space::plugin::PluginManager>(m_services, ui);
+    m_plugins->setSettingsFile(space::views::ConfigView::getSettingsPath());
     m_plugins->loadDirectory(std::filesystem::path(std::filesystem::path(std::string(wxGetCwd().ToUTF8()))) / "Apps", space::plugin::PluginSource::AppDir);
     m_plugins->loadDirectory(std::filesystem::path(space::platform::homeDir()) / "Bungalow",
                              space::plugin::PluginSource::External);

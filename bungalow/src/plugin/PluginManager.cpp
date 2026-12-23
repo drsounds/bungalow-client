@@ -66,6 +66,7 @@ bool fail(std::string* error, std::string message) {
 struct PluginManager::Entry {
     PluginInfo            info;
     ComPtr<IApplication>  application;
+    ComPtr<AppSettings>   settings;          // null without a manifest that declares settings
     void*                 library = nullptr; // null for Builtin
 };
 
@@ -74,6 +75,19 @@ struct PluginManager::Entry {
 class PluginManager::Context final : public ComObject<IApplicationContext> {
 public:
     Context(PluginManager* manager, Entry* entry) : m_manager(manager), m_entry(entry) {}
+
+    /// Besides the context itself, answers IApplicationSettings when the
+    /// plugin's manifest declares settings.
+    Result BUNGALOW_CALL QueryInterface(const Guid& iid, void** out) override {
+        if (out && iid == IID_IApplicationSettings) {
+            *out = nullptr;
+            if (!m_entry || !m_entry->settings) return kNoInterface;
+            *out = static_cast<IApplicationSettings*>(m_entry->settings.get());
+            m_entry->settings->AddRef();
+            return kOk;
+        }
+        return ComObject<IApplicationContext>::QueryInterface(iid, out);
+    }
 
     /// After OnActivate returned: a plugin that kept the context gets errors.
     void close() {
@@ -168,6 +182,13 @@ bool PluginManager::add(ComPtr<IApplication> application, PluginSource source, c
     if (entry->info.version.empty()) entry->info.version = "0.0.0";
     entry->info.source = source;
     entry->info.path = path;
+
+    AppManifest manifest;
+    if (AppManifest::loadBeside(path, manifest) && !manifest.settings.empty()) {
+        entry->info.settings = manifest.settings;
+        entry->settings = make<AppSettings>(entry->info.id, std::move(manifest.settings),
+                                            AppSettingsStore(m_settingsFile));
+    }
     entry->application = std::move(application);
     entry->library = library;
 

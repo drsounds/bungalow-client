@@ -91,6 +91,59 @@ Put the library in `<app>/Apps` or `~/Bungalow`. Libraries directly inside
 those folders are loaded at startup; ones that do not export
 `BungalowCreateApplication` are skipped.
 
+## App settings
+
+A plugin can declare settings that the user edits in **Settings** (`bungalow:config`), under
+the plugin's name, and read them at run time. Declare them in a manifest, a JSON file beside
+the library with the same name (`foo.dll` → `foo.json`):
+
+```json
+{
+  "settings": [
+    {"key": "url", "title": "Server URL", "description": "Where it listens",
+     "type": "string", "default": "ws://127.0.0.1:8765"},
+    {"key": "secret",  "title": "Client secret", "type": "secret"},
+    {"key": "retries", "title": "Retries", "type": "int",  "default": 3},
+    {"key": "loud",    "title": "Loud",    "type": "bool", "default": true}
+  ]
+}
+```
+
+`type` is `string` (the default), `secret`, `int` or `bool`; `default` is optional and is
+dropped when it is not of that type. Entries with no key, a repeated key or an unknown type
+are skipped. `secret` is a string the plugin treats as one; the settings view does not mask it
+yet, and it is stored like the others.
+
+The plugin reads the values through `IApplicationSettings`, which it gets with
+`QueryInterface(IID_IApplicationSettings)` on the `IApplicationContext` it is given in
+`OnActivate`. It may keep the object, and call it from any thread:
+
+```cpp
+ComPtr<IApplicationSettings> settings;
+context->QueryInterface(IID_IApplicationSettings, reinterpret_cast<void**>(settings.put()));
+// later, on any thread
+std::string url = getString([&](IString** o) { return settings->GetString("url", o); });
+int32_t retries = 0;
+settings->GetInt("retries", &retries);
+```
+
+A host without app settings (or a plugin without a manifest) answers `kNoInterface`, so a
+plugin should fall back to its defaults. Every call reads the current value, so what the user
+saves applies the next time the plugin asks, with no restart. An unknown key or the wrong type
+returns `kInvalidArg`; a setting with neither a value nor a default returns `kFalse`.
+
+The values are kept in `settings.json` under `"apps"` → plugin id → key. `AppSettingsStore`
+(`plugin/AppSettings.h`) reads and writes them, `PluginInfo::settings` lists what each loaded
+plugin declares, and `PluginManager::setSettingsFile()` says where the file is.
+
+## A plugin in its own repository
+
+Nothing ties a plugin to this repository but the two headers in `bungalow/include/plugin`.
+`bungalow-client-app-spotify` (a sibling checkout) is built on its own, with
+`-DBUNGALOW_CLIENT_DIR=<this checkout>`, and its library and manifest are copied into
+`<app>/Apps` or `~/Bungalow`. It plays Spotify tracks through a running Soloist instance and
+looks `musik:` links up with the Spotify Web API; see its README.
+
 ## Writing a plugin in Python
 
 The lightweight alternative: a plugin can be one `.py` file. Bungalow embeds a

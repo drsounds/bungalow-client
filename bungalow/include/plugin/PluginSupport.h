@@ -43,6 +43,7 @@ BUNGALOW_COM_INTERFACE(IFeature, IAspect)
 BUNGALOW_COM_INTERFACE(IConceptContext, IUnknown)
 BUNGALOW_COM_INTERFACE(IConcept, IAspect)
 BUNGALOW_COM_INTERFACE(IApplicationContext, IUnknown)
+BUNGALOW_COM_INTERFACE(IApplicationSettings, IUnknown)
 BUNGALOW_COM_INTERFACE(IApplication, IAspect)
 
 template <class I> constexpr const Guid& iidOf() {

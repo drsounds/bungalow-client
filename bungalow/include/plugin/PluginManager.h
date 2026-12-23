@@ -1,5 +1,6 @@
 #pragma once
 
+#include "plugin/AppSettings.h"
 #include "plugin/PluginSupport.h"
 #include "service/BackgroundWorker.h"
 
@@ -29,6 +30,8 @@ struct PluginInfo {
     std::filesystem::path    path;       ///< The library or Python file; empty for Builtin.
     bool                     active = false;
     std::vector<std::string> serviceIds; ///< Services it registered while active.
+    /// The settings its manifest declares (see IApplicationSettings); empty for none.
+    std::vector<SettingDefinition> settings;
 };
 
 /// Discovers plugins, loads their libraries and activates them (legacy Java:
@@ -48,6 +51,12 @@ public:
 
     PluginManager(const PluginManager&) = delete;
     PluginManager& operator=(const PluginManager&) = delete;
+
+    /// The file the plugins' settings are kept in (the host's settings.json),
+    /// under "apps". Set it before loading plugins; without it a plugin sees
+    /// the defaults of its manifest only.
+    void setSettingsFile(std::filesystem::path file) { m_settingsFile = std::move(file); }
+    const std::filesystem::path& settingsFile() const { return m_settingsFile; }
 
     /// Loads and activates every plugin library directly inside `dir`
     /// (sorted by name; other files are ignored). Returns how many loaded.
@@ -87,6 +96,7 @@ private:
 
     service::ServiceManager&            m_services;
     service::Executor                   m_ui;
+    std::filesystem::path               m_settingsFile;
     std::vector<std::unique_ptr<Entry>> m_entries;
 };
 

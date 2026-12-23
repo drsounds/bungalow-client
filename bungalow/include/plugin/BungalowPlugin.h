@@ -96,6 +96,7 @@ inline constexpr Guid IID_IConcept{0x0373e8b4, 0x8582, 0x4490, {0xbc, 0xab, 0x5c
 inline constexpr Guid IID_IConceptContext{0xc9beb373, 0x6f92, 0x4401, {0xbb, 0x90, 0x14, 0xfb, 0x5f, 0x4c, 0x61, 0x67}};
 inline constexpr Guid IID_IApplication{0xc3f0a4ff, 0x8969, 0x4e41, {0x87, 0x26, 0x6b, 0x49, 0x9a, 0xda, 0xbe, 0xea}};
 inline constexpr Guid IID_IApplicationContext{0xb8797ef9, 0x8cd8, 0x4d9d, {0x81, 0x42, 0xb2, 0x53, 0xc7, 0xf4, 0xc0, 0x66}};
+inline constexpr Guid IID_IApplicationSettings{0x3b6e52a1, 0x9c47, 0x4d08, {0xa5, 0x1f, 0x7e, 0x20, 0xd4, 0x8b, 0x13, 0xc9}};
 
 // ── Foundation ───────────────────────────────────────────────────────────────
 
@@ -384,6 +385,36 @@ struct IApplicationContext : IUnknown {
     virtual Result BUNGALOW_CALL RegisterService(IService* service) = 0;
     virtual Result BUNGALOW_CALL RegisterFeature(IFeature* feature) = 0;
     virtual Result BUNGALOW_CALL RegisterConcept(IConcept* concept_) = 0;
+};
+
+/// The user's values for the settings a plugin declares in its manifest.
+///
+/// A plugin library `foo.dll` may ship `foo.json` beside it:
+///
+///   {"settings": [
+///     {"key": "url", "title": "Server URL", "description": "…",
+///      "type": "string", "default": "ws://127.0.0.1:8765"},
+///     {"key": "secret", "title": "Client secret", "type": "secret"},
+///     {"key": "retries", "title": "Retries", "type": "int", "default": 3},
+///     {"key": "enabled", "title": "Enabled", "type": "bool", "default": true}]}
+///
+/// "type" is string (the default), secret (a string the UI should not show),
+/// int or bool. The host lists them under the plugin's name in the settings
+/// view and stores what the user enters. The plugin reads them through this
+/// interface, which it gets by calling QueryInterface(IID_IApplicationSettings)
+/// on the IApplicationContext it is given in OnActivate. A host without app
+/// settings answers kNoInterface. The object stays valid after OnActivate and
+/// may be called from any thread; every call reads the current value, so a
+/// change the user saves takes effect the next time the plugin asks.
+///
+/// A key that is not in the manifest fails with kInvalidArg. A setting the user
+/// has not set returns the manifest's default, and kFalse (with an empty
+/// string, 0 or false) when it has none either.
+struct IApplicationSettings : IUnknown {
+    virtual Result BUNGALOW_CALL GetString(const char* key, IString** out) = 0;
+    virtual Result BUNGALOW_CALL GetInt(const char* key, int32_t* out) = 0;
+    /// *out is 0 or 1.
+    virtual Result BUNGALOW_CALL GetBool(const char* key, int32_t* out) = 0;
 };
 
 /// A plugin's entry object. GetId() is its identity, a reverse-DNS name such

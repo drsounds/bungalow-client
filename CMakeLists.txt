@@ -771,6 +771,7 @@ if(BUILD_TESTING)
         add_executable(bungalow-plugin-test
             bungalow/tests/PluginTest.cpp
             bungalow/src/models/SPSession.cpp
+            bungalow/src/plugin/AppSettings.cpp
             bungalow/src/plugin/ComServiceAdapter.cpp
             bungalow/src/plugin/PluginManager.cpp
             bungalow/src/playlist/Playlist.cpp
@@ -798,6 +799,7 @@ if(BUILD_TESTING)
             add_executable(bungalow-python-plugin-test
                 bungalow/tests/PythonPluginTest.cpp
                 bungalow/src/models/SPSession.cpp
+                bungalow/src/plugin/AppSettings.cpp
                 bungalow/src/plugin/ComServiceAdapter.cpp
                 bungalow/src/plugin/PluginManager.cpp
                 bungalow/src/plugin/PythonHost.cpp

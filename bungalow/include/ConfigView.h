@@ -2,6 +2,7 @@
 #define CONFIGVIEW_H
 
 #include "SPViewElement.h"
+#include <nlohmann/json_fwd.hpp>
 #include "SPColorChooser.h"
 #include "SPAeroColorSlider.h"
 #include "SPButtonElement.h"
@@ -85,6 +86,7 @@ public:
     int onForceExternalLinksClicked(SPObject* sender, SPEventArgs* e);
     int onServiceClicked(SPObject* sender, SPEventArgs* e);
     int onMopidyAutoStartClicked(SPObject* sender, SPEventArgs* e);
+    int onAppSettingClicked(SPObject* sender, SPEventArgs* e);
 
     // Aero header-style callbacks
     int onAeroHeaderSolidClicked(SPObject* sender, SPEventArgs* e);
@@ -143,6 +145,22 @@ private:
     };
     vector<ServiceToggle> m_serviceToggles;
     bool m_pendingMopidyAutoStart = true;
+
+    // One row per setting that a plugin declares in its manifest (IApplicationSettings):
+    // a text field, or for a bool a toggle.
+    struct AppSettingRow {
+        string appId;
+        string key;
+        string title;
+        int    type = 0; // plugin::SettingDefinition::Type
+        SPInputElement*  input  = nullptr;
+        SPButtonElement* toggle = nullptr;
+        bool             pending = false;
+    };
+    vector<AppSettingRow> m_appSettings;
+    void loadAppSettings();
+    void saveAppSettings(nlohmann::json& root);
+    void updateAppSettingButtons();
 
     short  m_pendingScheme             = SP_COLOR_SCHEME_LIGHT;
     bool   m_pendingGlossy             = false;

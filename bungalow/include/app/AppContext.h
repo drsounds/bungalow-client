@@ -9,6 +9,7 @@ class DownloadManager;
 
 namespace space {
 namespace service { class ServiceManager; }
+namespace plugin { class PluginManager; }
 
 namespace app {
 
@@ -18,6 +19,8 @@ Database* database();
 sqlite3* databaseHandle();
 DownloadManager* downloadManager();
 service::ServiceManager* serviceManager();
+/// The loaded plugins. UI thread only.
+plugin::PluginManager* pluginManager();
 
 /// Runs tasks on the thread remote catalogues are asked on, apart from the one
 /// playback lookups use. Tasks are dropped once the app is shutting down.
